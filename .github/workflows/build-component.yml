@@ -37,8 +37,10 @@ jobs:
           $build = "component\build"
           New-Item -ItemType Directory -Force -Path $build | Out-Null
 
-          # the toolchain is set up for this one command, in the same shell
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++17 /EHsc /O2 /LD /W4 /DUNICODE /D_UNICODE component\src\wender.cpp /Fe:$build\Wender.dll /link /DEF:NUL 2>&1" 
+          # The toolchain is set up for this one command, in the same shell.
+          # The Windows libraries must be named: user32, gdi32 and kernel32 are
+          # not linked by default in a plain /LD build.
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++17 /EHsc /O2 /LD /W4 /DUNICODE /D_UNICODE component\src\wender.cpp /Fe:$build\Wender.dll /link user32.lib gdi32.lib kernel32.lib 2>&1"
           if ($LASTEXITCODE -ne 0) { throw "cl failed with $LASTEXITCODE" }
 
           Get-ChildItem $build | Format-Table Name, Length
