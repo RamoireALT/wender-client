@@ -1,0 +1,59 @@
+name: Build in-game component
+
+# Builds Wender.dll, the code the launcher loads into Minecraft when "Use Wender
+# Client in game" is on. It is a separate workflow because it needs the Windows
+# C++ toolchain, which the launcher build does not.
+on:
+  push:
+    paths:
+      - 'component/**'
+      - '.github/workflows/build-component.yml'
+  workflow_dispatch:
+
+jobs:
+  build-dll:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the source
+        run: node component/check.cjs
+
+      # cl.exe is not on PATH in a plain runner shell; vcvars64.bat puts it there
+      - name: Build Wender.dll
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "No Visual C++ toolchain on this runner" }
+          Write-Host "Visual Studio: $vs"
+
+          $build = "component\build"
+          New-Item -ItemType Directory -Force -Path $build | Out-Null
+
+          # the toolchain is set up for this one command, in the same shell
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++17 /EHsc /O2 /LD /W4 /DUNICODE /D_UNICODE component\src\wender.cpp /Fe:$build\Wender.dll /link /DEF:NUL 2>&1" 
+          if ($LASTEXITCODE -ne 0) { throw "cl failed with $LASTEXITCODE" }
+
+          Get-ChildItem $build | Format-Table Name, Length
+
+      - name: Prove the export exists
+        run: |
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -like "*Hostx64\x64*" } | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin not found" }
+          & $dumpbin.FullName /exports component\build\Wender.dll | Tee-Object -Variable exports
+          if (-not ($exports -match 'WenderInit')) { throw "WenderInit is not exported from Wender.dll" }
+
+      - name: Keep the DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: wender-component
+          path: component/build/Wender.dll
+          if-no-files-found: error

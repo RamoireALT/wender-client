@@ -68,6 +68,66 @@ function buildLaunchUrl() {
   return 'minecraft:';
 }
 
+/* ------------------------------------------------------- in-game component */
+
+/** Where the in-game component sits: beside the app in a build, ../component in dev. */
+function componentDir(isPackaged, resourcesPath, appDir) {
+  return isPackaged ? path.join(resourcesPath, 'component') : path.join(appDir, '..', 'component');
+}
+
+/**
+ * The file the launcher injects: Wender.dll if the build produced it, else
+ * wender.dll (a mingw build is lower-case). Null when it is not there.
+ */
+function findComponent(componentDirPath) {
+  if (!componentDirPath) return null;
+  for (const name of ['Wender.dll', 'wender.dll']) {
+    const file = path.join(componentDirPath, name);
+    try {
+      if (fs.statSync(file).isFile()) return file;
+    } catch {
+      // not this one
+    }
+  }
+  return null;
+}
+
+/**
+ * Start Minecraft with the component loaded into it.
+ *
+ * The component is injected by a tiny PowerShell helper: the launcher starts
+ * Minecraft itself, waits for its process, and the helper loads the DLL with
+ * CreateRemoteThread(LoadLibraryW). Everything is logged to a file beside the
+ * launcher's data, because a window-less launcher has nowhere else to say it.
+ * Resolves { started, injected, pid, log } or { started: false, error }.
+ */
+async function launchWithComponent({ dllPath, scriptPath, logPath, args }) {
+  const log = [];
+  const write = (line) => {
+    log.push(`${new Date().toISOString()} ${line}`);
+    try {
+      fs.writeFileSync(logPath, log.join('\n') + '\n', 'utf8');
+    } catch {
+      // a log we cannot write is not worth failing a launch over
+    }
+  };
+
+  write(`component: ${dllPath}`);
+  write(`launching: minecraft: ${args.join(' ')}`.trim());
+
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = execFile(
+    powershell,
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath,
+      '-DllPath', dllPath, '-LogPath', logPath, ...args],
+    { windowsHide: true },
+    (error) => {
+      if (error) write(`the helper reported: ${error.message}`);
+    },
+  );
+  return { started: true, log: logPath };
+}
+
 /**
  * Copy the bundled add-on packs into Bedrock's development pack folders.
  * Packs without a manifest.json are skipped, so an empty add-on folder
@@ -102,6 +162,9 @@ module.exports = {
   detectMinecraft,
   getComMojangDir,
   buildLaunchUrl,
+  componentDir,
+  findComponent,
+  launchWithComponent,
   installPacks,
   isWindows,
 };

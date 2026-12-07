@@ -37,6 +37,14 @@
       {
         "from": "../addon",
         "to": "addon"
+      },
+      {
+        "from": "resources/inject.ps1",
+        "to": "inject.ps1"
+      },
+      {
+        "from": "../component/build",
+        "to": "component"
       }
     ],
     "win": {

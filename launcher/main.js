@@ -43,6 +43,18 @@ function getSkinCacheDir() {
   return path.join(app.getPath('userData'), 'skin-cache');
 }
 
+// The PowerShell helper that starts the game and loads the component.
+function componentScriptPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'inject.ps1')
+    : path.join(__dirname, 'resources', 'inject.ps1');
+}
+
+// What the helper did, kept beside the launcher's own data.
+function componentLogPath() {
+  return path.join(app.getPath('userData'), 'inject.log');
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: WINDOW_WIDTH,
@@ -514,11 +526,33 @@ function registerIpc() {
     const settings = sanitize(configStore.load());
     const notes = [];
 
-    // "Use Wender Client in game" is recorded here and nothing else: the
-    // in-game component is not shipped yet, so the launcher must not claim it
-    // is loaded. When the component exists, this is where it is prepared.
+    // "Use Wender Client in game": start the game with the component loaded
+    // into it. If the component is not in this build, say so and start the
+    // game the normal way rather than failing the launch.
     if (settings.useInGame) {
-      notes.push('Wender Client in game: coming with the in-game component.');
+      const dir = bedrock.componentDir(app.isPackaged, process.resourcesPath, __dirname);
+      const dll = bedrock.findComponent(dir);
+      if (!dll) {
+        notes.push('Wender Client in game: this build has no in-game component, so Minecraft starts without it.');
+      } else {
+        const result = await bedrock.launchWithComponent({
+          dllPath: dll,
+          scriptPath: componentScriptPath(),
+          logPath: componentLogPath(),
+          args: [
+            '-PackageName', minecraft.familyName ? `${minecraft.familyName}!App` : 'Microsoft.MinecraftUWP_8wekyb3d8bbwe!App',
+          ],
+        });
+        notes.push(
+          result.started
+            ? 'Wender Client in game: Minecraft is starting — press L in game to toggle the overlay. If nothing shows, the log is in Wender Client/data/inject.log.'
+            : 'Wender Client in game: the launcher could not start Minecraft with the component.',
+        );
+        if (settings.closeOnLaunch) {
+          setTimeout(() => app.quit(), 1500);
+        }
+        return { ok: result.started, message: result.started ? 'Starting Minecraft with Wender Client' : 'Could not start Minecraft', notes };
+      }
     }
 
     try {
