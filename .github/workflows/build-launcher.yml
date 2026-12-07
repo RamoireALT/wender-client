@@ -16,7 +16,9 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  # write: the build publishes the release the launcher updates from.
+  # read alone makes GitHub answer 403 "Resource not accessible by integration".
+  contents: write
 
 concurrency:
   group: build-launcher-${{ github.ref }}
