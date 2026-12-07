@@ -44,6 +44,18 @@ anyone, and asking players to set `GH_TOKEN` on their own PC defeats the point o
 (For your own testing on a private repo, a read-only token in your `GH_TOKEN` environment variable
 does work — that is exactly the 404/"not public" error you saw before.)
 
+## Why the workflow makes a draft release first
+
+`electron-builder` publishes its files as two parallel tasks (the `.exe` and its
+`.blockmap`). On a tag push GitHub has already created an empty release for the tag,
+so both tasks tried to create one: the first succeeded, the second got
+`422 already_exists`, and the build failed with nothing published.
+
+The workflow now creates a **draft** release for the version before building, so both
+uploads attach to that one release. The draft is then published — and a draft release
+is invisible to the launcher's update check until it is, which is what makes a failed
+build harmless: no half-published version is ever offered to players.
+
 ## What happens on a public repo
 
 - The launcher checks on start and every three hours, downloads quietly, installs on close.
