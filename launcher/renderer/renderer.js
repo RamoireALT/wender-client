@@ -16,7 +16,6 @@ const els = {
   stage: $('skinStage'),
   canvas: $('skinCanvas'),
   spin: $('skinSpin'),
-  fallback: $('skinFallback'),
   head: $('skinHead'),
   skeleton: $('skinSkeleton'),
   empty: $('skinEmpty'),
@@ -89,7 +88,7 @@ function setStage(name) {
   els.stage.dataset.state = name; // empty | loading | ready
   els.skeleton.hidden = name !== 'loading';
   els.empty.hidden = name !== 'empty';
-  els.fallback.hidden = true;
+  els.head.hidden = true;
   if (name === 'ready') {
     view.start();
   } else {
@@ -98,11 +97,58 @@ function setStage(name) {
   }
 }
 
+/* ---------------------------------------------------------------- avatars */
+
+/** The name part of an email address, as a gamertag to try. */
+function nameFromEmail(email) {
+  const local = String(email || '').split('@')[0].replace(/[._-]+/g, ' ').trim().replace(/\s+/g, ' ');
+  return /^[A-Za-z0-9_ ]{1,15}$/.test(local) ? local : '';
+}
+
+
+/**
+ * A player head drawn from a colour pair, for an account whose skin the
+ * launcher cannot read (a Bedrock account keeps its skin with Xbox). It is a
+ * whole 8x8 Minecraft head, so it reads as one at 96 px.
+ */
+function headPng(seed) {
+  const n = Number(seed) || 0;
+  const size = 8;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const hue = n % 360;
+  const shade = (lightness) => `hsl(${hue} 55% ${lightness}%)`;
+
+  ctx.fillStyle = shade(62); // skin
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.fillStyle = shade(32); // hair
+  ctx.fillRect(0, 0, size, 2);
+  ctx.fillRect(0, 2, 1, 2);
+  ctx.fillRect(size - 1, 2, 1, 2);
+
+  ctx.fillStyle = shade(22); // eyes
+  ctx.fillRect(1, 3, 2, 2);
+  ctx.fillRect(5, 3, 2, 2);
+
+  ctx.fillStyle = shade(46); // mouth
+  ctx.fillRect(3, 6, 2, 1);
+
+  return canvas.toDataURL('image/png');
+}
+
 /** A flat face of the skin, so there is always something to look at. */
 function showHead(png) {
+  // The head replaces the canvas in the stage rather than sitting inside the
+  // 3D layer, whose stylesheet only shows it for a rendered skin.
   els.head.src = png;
-  els.fallback.hidden = false;
+  els.head.hidden = false;
   els.spin.hidden = true;
+  els.stage.dataset.state = 'ready';
 }
 
 function loadSkin(png) {
@@ -114,6 +160,7 @@ function loadSkin(png) {
   const img = new Image();
   img.onload = () => {
     if (request !== skinRequest) return;
+    els.head.hidden = true;
     els.spin.hidden = false;
     view.setSkin(img);
     setStage('ready');
@@ -135,14 +182,21 @@ function renderAccount() {
 
   if (account.signedIn && account.name) {
     els.name.textContent = account.name;
-    els.source.textContent = account.source === 'manual' ? 'picked' : account.source === 'xbox' ? 'Xbox' : 'Windows';
+    els.source.textContent = account.source === 'manual' ? 'picked' : account.source === 'xbox' ? 'Xbox' : 'this PC';
     els.source.className = 'account-source' + (account.source === 'manual' ? '' : ' live');
-    els.hint.textContent = account.skin && account.skin.png
-      ? account.skin.cached
-        ? 'Skin from the last time the launcher was online.'
-        : 'Skin from your Minecraft profile.'
-      : 'No skin uploaded on your profile yet — the launcher shows one once you upload it.';
     els.name.classList.remove('muted');
+
+    if (account.skin && account.skin.png) {
+      els.hint.textContent = account.skin.cached
+        ? 'Skin from the last time the launcher was online.'
+        : 'Skin from your Minecraft profile.';
+    } else if (account.reason === 'gamertag-unknown') {
+      els.hint.textContent = account.email
+        ? `Signed in as ${account.email} on this PC. Its Minecraft skin lives with Xbox, so this is a stand-in — type the gamertag below to show the real one.`
+        : 'This account has no Minecraft skin on its profile yet.';
+    } else {
+      els.hint.textContent = 'No skin uploaded on your profile yet — the launcher shows one once you upload it.';
+    }
   } else {
     els.name.textContent = 'Not signed in';
     els.source.textContent = '';
@@ -152,21 +206,44 @@ function renderAccount() {
     els.name.classList.add('muted');
   }
 
-  // history chips, only ones other than the one shown
+  // Chips: the other accounts signed in to this PC, then names used before.
   els.history.replaceChildren();
-  for (const entry of history) {
-    if (entry === account.name) continue;
+  const addChip = (label, title, onClick) => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'chip';
-    chip.textContent = entry;
-    chip.title = `Show ${entry}`;
-    chip.addEventListener('click', () => pickAccount(entry));
+    chip.textContent = label;
+    chip.title = title;
+    chip.addEventListener('click', onClick);
     els.history.appendChild(chip);
+  };
+
+  const onThisPc = Array.isArray(account.others) ? account.others : [];
+  for (const email of onThisPc) {
+    if (account.email && email === account.email) continue;
+    const suggested = nameFromEmail(email);
+    addChip(
+      suggested || email,
+      suggested ? `${email} — try its name as a gamertag` : email,
+      () => pickAccount(suggested || email)
+    );
+  }
+  for (const entry of history) {
+    if (entry === account.name) continue;
+    if (onThisPc.some((email) => nameFromEmail(email) === entry)) continue;
+    addChip(entry, `Show ${entry}`, () => pickAccount(entry));
   }
   els.auto.hidden = !selected;
 
-  loadSkin(account.skin && account.skin.png ? account.skin.png : null);
+  if (account.skin && account.skin.png) {
+    loadSkin(account.skin.png);
+  } else {
+    // no skin to read: show a head made from the account instead of nothing
+    const seed = account.avatarSeed || account.name || 'player';
+    const png = headPng(seed);
+    if (png) showHead(png);
+    else setStage('empty');
+  }
 }
 
 async function pickAccount(name) {

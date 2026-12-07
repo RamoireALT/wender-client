@@ -89,13 +89,21 @@ async function refreshMinecraft() {
  * signed in with. Falls back to the last known name with no skin.
  */
 async function refreshAccount() {
+  // Who this PC is signed in with, always, so the account list stays complete.
+  const local = await detectAccount(getSkinCacheDir());
   const saved = accountStore.load();
   if (saved.selected) {
     const skin = await fetchSkin(getSkinCacheDir(), saved.selected);
-    account = { signedIn: true, name: saved.selected, source: 'manual', skin };
+    account = {
+      signedIn: true,
+      name: saved.selected,
+      source: 'manual',
+      skin,
+      others: local.signedIn ? local.others : [],
+    };
     return account;
   }
-  account = await detectAccount(getSkinCacheDir());
+  account = local;
   return account;
 }
 
