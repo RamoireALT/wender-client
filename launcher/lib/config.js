@@ -3,10 +3,11 @@
 const fs = require('fs');
 const path = require('path');
 
-// The launcher no longer joins a server; these keys are kept only so an
-// existing config.json still loads without complaint (they are ignored).
+// The launcher no longer joins a server. `useInGame` asks for the Wender
+// Client to be loaded into the game itself, which the in-game component will
+// do once it ships; the launcher only records the choice.
 const DEFAULTS = Object.freeze({
-  installPacks: true,
+  useInGame: false,
   closeOnLaunch: false,
 });
 
@@ -19,7 +20,7 @@ function sanitize(input) {
   const src = input && typeof input === 'object' ? input : {};
   const out = { ...DEFAULTS };
 
-  if (typeof src.installPacks === 'boolean') out.installPacks = src.installPacks;
+  if (typeof src.useInGame === 'boolean') out.useInGame = src.useInGame;
   if (typeof src.closeOnLaunch === 'boolean') out.closeOnLaunch = src.closeOnLaunch;
 
   return out;

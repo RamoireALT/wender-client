@@ -659,17 +659,19 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
     0 18px 40px rgba(5, 3, 10, 0.55),
     0 0 0 1px rgba(160, 107, 255, 0.28),
     inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  animation: rise 0.4s var(--ease);
+  /* No reveal animation here: `rise` starts at opacity 0, and a box that
+     begins life hidden is a box that stays invisible when the animation
+     does not run. The face must be visible on its own, always. */
 }
 .skin-stage[data-state="ready"] .skin-face {
-  animation: rise 0.4s var(--ease), faceFloat 7s ease-in-out infinite;
+  animation: faceFloat 7s ease-in-out infinite;
 }
 @keyframes faceFloat {
   0%, 100% { transform: translateY(0); }
   50%      { transform: translateY(-6px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .skin-stage[data-state="ready"] .skin-face { animation: rise 0.4s var(--ease); }
+  .skin-stage[data-state="ready"] .skin-face { animation: none; }
 }
 
 .skin-skeleton {

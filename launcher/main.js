@@ -514,15 +514,11 @@ function registerIpc() {
     const settings = sanitize(configStore.load());
     const notes = [];
 
-    if (settings.installPacks) {
-      try {
-        const comMojang = bedrock.getComMojangDir(minecraft.familyName);
-        const packs = await bedrock.installPacks(getAddonDir(), comMojang);
-        if (packs.installed.length) notes.push(`Installed: ${packs.installed.join(', ')}`);
-        if (packs.skipped.length) notes.push(`Skipped: ${packs.skipped.join('; ')}`);
-      } catch (error) {
-        notes.push(`Pack install failed: ${error.message}`);
-      }
+    // "Use Wender Client in game" is recorded here and nothing else: the
+    // in-game component is not shipped yet, so the launcher must not claim it
+    // is loaded. When the component exists, this is where it is prepared.
+    if (settings.useInGame) {
+      notes.push('Wender Client in game: coming with the in-game component.');
     }
 
     try {
@@ -556,10 +552,12 @@ if (!app.requestSingleInstanceLock()) {
     accountStore = createAccountStore(app.getPath('userData'));
     registerIpc();
     setupUpdater();
-    await Promise.all([refreshMinecraft(), refreshAccount()]);
+    // The remembered account is signed in BEFORE the window is built, so the
+    // first state the window reads already has the skin: a window that reads
+    // the state first would show "no skin" until something else refreshed it.
+    await Promise.all([refreshMinecraft(), resumeAccount().catch(() => false)]);
+    if (!account.signedIn) await refreshAccount();
     createWindow();
-    // A remembered account comes back silently, so a launch needs no code.
-    resumeAccount().catch(() => {});
   });
 
   app.on('window-all-closed', () => app.quit());

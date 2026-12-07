@@ -6,7 +6,7 @@ const els = {
   dot: $('statusDot'),
   statusText: $('statusText'),
   recheck: $('recheckBtn'),
-  installPacks: $('installPacks'),
+  useInGame: $('useInGame'),
   closeOnLaunch: $('closeOnLaunch'),
   launch: $('launchBtn'),
   launchLabel: document.querySelector('.launch-label'),
@@ -255,7 +255,7 @@ window.wender.onPatch((patch) => {
 
 async function init() {
   state = await window.wender.getState();
-  els.installPacks.checked = state.settings.installPacks;
+  els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   renderStatus(state);
   renderUpdate(state.update);
@@ -309,15 +309,15 @@ els.signOut.addEventListener('click', async () => {
 
 async function persist() {
   state = await window.wender.saveSettings({
-    installPacks: els.installPacks.checked,
+    useInGame: els.useInGame.checked,
     closeOnLaunch: els.closeOnLaunch.checked,
   });
-  els.installPacks.checked = state.settings.installPacks;
+  els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   return state;
 }
 
-for (const el of [els.installPacks, els.closeOnLaunch]) {
+for (const el of [els.useInGame, els.closeOnLaunch]) {
   el.addEventListener('change', () => { persist(); });
 }
 
@@ -329,7 +329,7 @@ els.launch.addEventListener('click', async () => {
 
   try {
     await persist();
-    setBusy(true, els.installPacks.checked ? 'Installing packs...' : 'Starting Minecraft...');
+    setBusy(true, 'Starting Minecraft...');
     const result = await window.wender.launch();
     setMessage(result.message, result.ok ? 'ok' : 'bad');
     setNotes(result.notes);
