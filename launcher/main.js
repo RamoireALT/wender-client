@@ -23,7 +23,7 @@ function createWindow() {
     height: 640,
     resizable: false,
     title: 'Wender Client',
-    backgroundColor: '#0f1117',
+    backgroundColor: '#0d0a14',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

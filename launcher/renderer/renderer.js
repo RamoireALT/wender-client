@@ -11,9 +11,12 @@ const els = {
   installPacks: $('installPacks'),
   closeOnLaunch: $('closeOnLaunch'),
   launch: $('launchBtn'),
+  launchLabel: document.querySelector('.launch-label'),
   message: $('message'),
   notes: $('notes'),
 };
+
+const IDLE_LABEL = 'Launch Minecraft';
 
 function setMessage(text, kind) {
   els.message.textContent = text || '';
@@ -27,6 +30,12 @@ function setNotes(notes) {
     li.textContent = note;
     els.notes.appendChild(li);
   }
+}
+
+// Puts the launch button into its busy state (spinner + label) or back to idle.
+function setBusy(busy, label) {
+  els.launch.classList.toggle('is-busy', busy);
+  els.launchLabel.textContent = busy ? (label || 'Launching...') : IDLE_LABEL;
 }
 
 function renderStatus(state) {
@@ -78,9 +87,14 @@ async function init() {
 
 els.recheck.addEventListener('click', async () => {
   els.statusText.textContent = 'Checking for Minecraft...';
-  els.dot.className = 'dot';
-  const state = await window.wender.recheck();
-  renderStatus(state);
+  els.dot.className = 'dot checking';
+  els.recheck.disabled = true;
+  try {
+    const state = await window.wender.recheck();
+    renderStatus(state);
+  } finally {
+    els.recheck.disabled = false;
+  }
 });
 
 for (const el of [els.host, els.port, els.installPacks, els.closeOnLaunch]) {
@@ -89,15 +103,22 @@ for (const el of [els.host, els.port, els.installPacks, els.closeOnLaunch]) {
 
 els.launch.addEventListener('click', async () => {
   els.launch.disabled = true;
-  setMessage('Launching...', '');
+  setBusy(true, 'Launching...');
+  setMessage('', '');
   setNotes([]);
 
-  await persist();
-  const result = await window.wender.launch();
-
-  setMessage(result.message, result.ok ? 'ok' : 'bad');
-  setNotes(result.notes);
-  els.launch.disabled = false;
+  try {
+    await persist();
+    setBusy(true, els.installPacks.checked ? 'Installing packs...' : 'Starting Minecraft...');
+    const result = await window.wender.launch();
+    setMessage(result.message, result.ok ? 'ok' : 'bad');
+    setNotes(result.notes);
+  } catch (error) {
+    setMessage(`Something went wrong: ${error.message}`, 'bad');
+  } finally {
+    setBusy(false);
+    els.launch.disabled = false;
+  }
 });
 
 init();

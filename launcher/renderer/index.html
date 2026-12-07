@@ -10,12 +10,30 @@
 <body>
   <main class="shell">
     <header class="brand">
-      <h1>Wender<span>Client</span></h1>
-      <p class="tagline">Bedrock PvP client. No injection, no cheats.</p>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" role="presentation">
+          <defs>
+            <linearGradient id="markFill" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#c084fc" />
+              <stop offset="55%" stop-color="#a06bff" />
+              <stop offset="100%" stop-color="#7c3aed" />
+            </linearGradient>
+          </defs>
+          <!-- an isometric block: the launcher is a Bedrock client -->
+          <path d="M24 4 44 15 24 26 4 15Z" fill="url(#markFill)" opacity=".95" />
+          <path d="M4 15 24 26 24 44 4 33Z" fill="#6d28d9" />
+          <path d="M44 15 44 33 24 44 24 26Z" fill="#8b5cf6" />
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Wender<span>Client</span></h1>
+        <p class="tagline">Bedrock PvP client for Windows. No injection, no cheats.</p>
+      </div>
+      <span class="pill" title="Bedrock Edition, Windows 10 and 11">Bedrock&nbsp;·&nbsp;Win</span>
     </header>
 
     <section class="status" aria-live="polite">
-      <span id="statusDot" class="dot"></span>
+      <span id="statusDot" class="dot" aria-hidden="true"></span>
       <span id="statusText">Checking for Minecraft...</span>
       <button id="recheckBtn" class="link" type="button">Re-check</button>
     </section>
@@ -47,9 +65,15 @@
       </label>
     </section>
 
-    <button id="launchBtn" class="launch" type="button" disabled>Launch Minecraft</button>
-    <p id="message" class="message" aria-live="polite"></p>
-    <ul id="notes" class="notes"></ul>
+    <div class="footer">
+      <button id="launchBtn" class="launch" type="button" disabled>
+        <span class="launch-spinner" aria-hidden="true"></span>
+        <span class="launch-label">Launch Minecraft</span>
+        <span class="launch-shine" aria-hidden="true"></span>
+      </button>
+      <p id="message" class="message" aria-live="polite"></p>
+      <ul id="notes" class="notes"></ul>
+    </div>
   </main>
 
   <script src="renderer.js"></script>
