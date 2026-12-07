@@ -134,7 +134,7 @@ function renderAccount() {
     els.name.classList.remove('muted');
     els.hint.textContent = account.skin && account.skin.png
       ? 'Signed in to the launcher. Your skin is the one you play with.'
-      : 'Signed in to the launcher. Your skin shows the next time you sign in with a connection.';
+      : 'Signed in to the launcher, but the skin could not be read — check your connection, it loads next time.';
     els.signOut.hidden = false;
   } else if (signIn.active) {
     els.name.textContent = account.signedIn && account.name ? account.name : 'Not signed in';

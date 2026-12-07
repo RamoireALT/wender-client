@@ -389,12 +389,25 @@ async function xboxProfile(userHash, xsts) {
 }
 
 /** The skin a Bedrock player uses, by their XUID. */
-async function bedrockSkin(xuid) {
+/**
+ * The player's Bedrock skin, by the gamertag their sign-in gave us.
+ *
+ * There is no official skin API for Bedrock, so this goes through the Java
+ * profile endpoints with the same gamertag: for a player who also owns Java
+ * (which is most of them) that is the skin they actually wear, and it is the
+ * one service that answers reliably. The old Bedrock XUID services are gone
+ * (codetools no longer resolves, mcprofile times out, GeyserMC answers {}), so
+ * they are only a fallback when Java has nothing.
+ */
+async function bedrockSkin(xuid, gamertag, cacheDir) {
+  if (cacheDir && isValidName(gamertag)) {
+    const java = await fetchSkin(cacheDir, gamertag);
+    if (java.png) return { png: java.png, cached: java.cached, from: 'java' };
+  }
   if (!xuid) return { png: null, reason: 'no-xuid' };
-  // Community skin services, tried in order.
   const endpoints = [
-    `https://api.codetools.repl.co/xuid/${encodeURIComponent(xuid)}`,
-    `https://mcprofile.io/api/v1/bedrock/xuid/${encodeURIComponent(xuid)}`,
+    `https://api.mcprofile.io/api/v1/bedrock/xuid/${encodeURIComponent(xuid)}`,
+    `https://api.geysermc.org/v2/skin/${encodeURIComponent(xuid)}`,
   ];
   for (const endpoint of endpoints) {
     const result = await getBuffer(endpoint, { timeout: LOOKUP_TIMEOUT, headers: { Accept: 'application/json' } });
@@ -403,7 +416,7 @@ async function bedrockSkin(xuid) {
     const raw = data && (data.skin_url || data.skinUrl || data.skins?.skin_url);
     if (typeof raw !== 'string' || !/^https?:\/\//i.test(raw)) continue;
     const png = await getBuffer(raw.replace(/^http:\/\//i, 'https://'), { timeout: LOOKUP_TIMEOUT });
-    if (png.ok) return { png: `data:image/png;base64,${png.body.toString('base64')}`, cached: false };
+    if (png.ok) return { png: `data:image/png;base64,${png.body.toString('base64')}`, cached: false, from: 'bedrock' };
   }
   return { png: null, reason: 'no-skin' };
 }

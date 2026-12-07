@@ -156,7 +156,7 @@ function cacheSkin(name, dataUrl) {
  */
 async function completeSignIn(profile) {
   const { gamertag, xuid } = profile;
-  const skin = (await bedrockSkin(xuid)) || { png: null };
+  const skin = (await bedrockSkin(xuid, gamertag, getSkinCacheDir())) || { png: null };
   if (skin.png) cacheSkin(gamertag, skin.png);
   account = {
     signedIn: true,

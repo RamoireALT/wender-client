@@ -24,6 +24,13 @@
 
   const FACE_SHADE = { top: 0.94, front: 1, side: 0.82, back: 0.74, bottom: 0.6 };
 
+  /** A shade as a multiply colour, never darker than a readable floor. */
+  function shadeFill(shade) {
+    const v = Math.max(0.62, Math.min(1, shade));
+    const c = Math.round(v * 255);
+    return `rgb(${c}, ${c}, ${c})`;
+  }
+
   const rad = (deg) => (deg * Math.PI) / 180;
 
   /** The six faces of a box, as polygons in model space (y up). */
@@ -38,15 +45,21 @@
     const z0 = -hz;
     const z1 = hz;
     return [
-      // front (+z), back (-z)
-      { key: 'front', axis: 'front', pts: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]] },
-      { key: 'back', axis: 'back', pts: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]] },
-      // right (+x), left (-x)
-      { key: 'right', axis: 'side', pts: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]] },
-      { key: 'left', axis: 'side', pts: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]] },
-      // top (+y), bottom (-y)
-      { key: 'top', axis: 'top', pts: [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]] },
-      { key: 'bottom', axis: 'bottom', pts: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]] },
+      // Corners run counter-clockwise seen from outside the box, and every
+      // polygon starts at the top-left of its texture rectangle: that is what
+      // lets the culling test and the texture mapping both work.
+      // front (+z): looking at it from +z, the left edge is -x
+      { key: 'front', axis: 'front', pts: [[x1, y1, z1], [x0, y1, z1], [x0, y0, z1], [x1, y0, z1]] },
+      // back (-z): seen from -z, the left edge is +x
+      { key: 'back', axis: 'back', pts: [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]] },
+      // right (+x): seen from +x, the left edge is -z
+      { key: 'right', axis: 'side', pts: [[x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [x1, y0, z0]] },
+      // left (-x): seen from -x, the left edge is +z
+      { key: 'left', axis: 'side', pts: [[x0, y1, z1], [x0, y1, z0], [x0, y0, z0], [x0, y0, z1]] },
+      // top (+y), seen from above with the front (+z) towards the viewer
+      { key: 'top', axis: 'top', pts: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]] },
+      // bottom (-y), seen from below
+      { key: 'bottom', axis: 'bottom', pts: [[x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y0, z0]] },
     ];
   }
 
@@ -232,9 +245,13 @@
         bctx.fillRect(0, 0, canvas.width, canvas.height);
       }
 
-      // depth: a dark wash over the faces that point away from the light
-      bctx.fillStyle = `rgba(8, 4, 16, ${(1 - shade).toFixed(3)})`;
+      // Depth: multiply the face by its shade. A wash of dark paint would
+      // flatten a dark skin into a black blob, so the texture keeps its own
+      // colours and only the sides and back read as turned away.
+      bctx.globalCompositeOperation = 'multiply';
+      bctx.fillStyle = shadeFill(shade);
       bctx.fillRect(0, 0, canvas.width, canvas.height);
+      bctx.globalCompositeOperation = 'source-over';
       bctx.restore();
     }
 
