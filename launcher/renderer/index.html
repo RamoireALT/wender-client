@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wender Client</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <h1>Wender<span>Client</span></h1>
+      <p class="tagline">Bedrock PvP client. No injection, no cheats.</p>
+    </header>
+
+    <section class="status" aria-live="polite">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">Checking for Minecraft...</span>
+      <button id="recheckBtn" class="link" type="button">Re-check</button>
+    </section>
+
+    <section class="card">
+      <h2>Server</h2>
+      <p class="hint">Leave the address empty to just open the game.</p>
+      <div class="row">
+        <label class="grow">
+          <span>Address</span>
+          <input id="serverHost" type="text" placeholder="play.example.com" autocomplete="off" spellcheck="false" maxlength="253" />
+        </label>
+        <label class="port">
+          <span>Port</span>
+          <input id="serverPort" type="number" min="1" max="65535" value="19132" />
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Options</h2>
+      <label class="check">
+        <input id="installPacks" type="checkbox" />
+        <span>Install Wender add-on packs before launching</span>
+      </label>
+      <label class="check">
+        <input id="closeOnLaunch" type="checkbox" />
+        <span>Close the launcher after launching</span>
+      </label>
+    </section>
+
+    <button id="launchBtn" class="launch" type="button" disabled>Launch Minecraft</button>
+    <p id="message" class="message" aria-live="polite"></p>
+    <ul id="notes" class="notes"></ul>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

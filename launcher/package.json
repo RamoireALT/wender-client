@@ -1,0 +1,52 @@
+{
+  "name": "wender-launcher",
+  "version": "0.1.0",
+  "description": "Launcher for Wender Client, a Minecraft Bedrock PvP client (no injection).",
+  "main": "main.js",
+  "author": "RamoireALT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RamoireALT/wender-client.git"
+  },
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check renderer/renderer.js",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.wender.client.launcher",
+    "productName": "Wender Client",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../addon",
+        "to": "addon"
+      }
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

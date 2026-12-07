@@ -1,0 +1,47 @@
+# Wender Client
+
+A Minecraft Bedrock (Windows) PvP client with its own launcher. It does **not** inject into or modify the game: the launcher starts Minecraft through Mojang's own `minecraft:` protocol and installs regular add-on packs (behavior and resource packs).
+
+## Layout
+
+| Folder | What it is |
+| --- | --- |
+| `launcher/` | Electron launcher (Windows `.exe`) |
+| `addon/` | Behavior and resource packs the launcher installs (coming next) |
+
+## What the launcher does now
+
+- Detects whether Minecraft Bedrock for Windows is installed
+- Launches the game, optionally straight into a server (`address` + `port`)
+- Copies the packs from `addon/` into Minecraft's development pack folders before launching
+- Remembers your settings
+
+## Run it in development (Windows)
+
+Needs [Node.js](https://nodejs.org) 22 or newer.
+
+```
+cd launcher
+npm install
+npm start
+```
+
+## Build the .exe
+
+Locally on Windows:
+
+```
+cd launcher
+npm install
+npm run dist
+```
+
+The files appear in `launcher/dist/` (a portable `.exe` and an installer).
+
+Or let GitHub build it: every push to `main` that touches `launcher/` or `addon/` runs the **Build launcher** workflow, and the `.exe` files are attached to the run under **Artifacts**. Pushing a tag like `v0.1.0` also publishes them as a GitHub release.
+
+## Notes
+
+- The `.exe` is not code-signed, so Windows SmartScreen may warn on first start ("More info" then "Run anyway").
+- Packs installed by the launcher show up in Minecraft under **My Packs**. Activate them on the world or server settings.
+- Planned next: HP nametags and effect UI (add-on), FPS and ping overlay (launcher).
