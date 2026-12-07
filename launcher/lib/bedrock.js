@@ -76,17 +76,23 @@ function componentDir(isPackaged, resourcesPath, appDir) {
 }
 
 /**
- * The file the launcher injects: Wender.dll if the build produced it, else
- * wender.dll (a mingw build is lower-case). Null when it is not there.
+ * The file the launcher injects: Wender.dll, which the build workflow writes.
+ * Windows paths are not case-sensitive, so one name covers a lower-case copy.
+ * In a build the DLL sits in resources/component; from source it sits in
+ * component/build. Null when the build has not produced it.
  */
 function findComponent(componentDirPath) {
   if (!componentDirPath) return null;
-  for (const name of ['Wender.dll', 'wender.dll']) {
-    const file = path.join(componentDirPath, name);
+  const candidates = [
+    path.join(componentDirPath, 'Wender.dll'),
+    path.join(componentDirPath, 'build', 'Wender.dll'),
+  ];
+  for (const candidate of candidates) {
+    const file = path.resolve(candidate);
     try {
       if (fs.statSync(file).isFile()) return file;
     } catch {
-      // not this one
+      // not there: try the next place
     }
   }
   return null;

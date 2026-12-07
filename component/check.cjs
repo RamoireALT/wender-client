@@ -46,6 +46,56 @@ for (const [open, close] of [['{', '}'], ['(', ')'], ['[', ']']]) {
   if (a !== b) problems.push(`unbalanced ${open}${close}: ${a} vs ${b}`);
 }
 
+/**
+ * When the built DLL is here, check it too: a DLL without the export loads and
+ * does nothing, which is the worst way to find out.
+ */
+const dll = path.join(__dirname, 'build', 'Wender.dll');
+if (fs.existsSync(dll)) {
+  const binary = fs.readFileSync(dll);
+  const peOffset = binary.readUInt32LE(0x3c);
+  const isPe = binary.slice(peOffset, peOffset + 4).toString('hex') === '50450000';
+  const machine = binary.readUInt16LE(peOffset + 4);
+  const isDll = (binary.readUInt16LE(peOffset + 22) & 0x2000) !== 0;
+
+  if (!isPe) problems.push('build/Wender.dll is not a PE file');
+  if (machine !== 0x8664) problems.push(`build/Wender.dll is not x64 (machine 0x${machine.toString(16)})`);
+  if (!isDll) problems.push('build/Wender.dll is not marked as a DLL');
+
+  // walk the export name table
+  const sections = binary.readUInt16LE(peOffset + 6);
+  const optionalSize = binary.readUInt16LE(peOffset + 20);
+  const sectionStart = peOffset + 24 + optionalSize;
+  const toOffset = (rva) => {
+    for (let i = 0; i < sections; i += 1) {
+      const o = sectionStart + i * 40;
+      const va = binary.readUInt32LE(o + 12);
+      const size = binary.readUInt32LE(o + 16);
+      if (rva >= va && rva < va + size) return rva - va + binary.readUInt32LE(o + 20);
+    }
+    return -1;
+  };
+  const exportOffset = toOffset(binary.readUInt32LE(peOffset + 24 + 112));
+  const names = [];
+  if (exportOffset > 0) {
+    const count = binary.readUInt32LE(exportOffset + 24);
+    const namesOffset = toOffset(binary.readUInt32LE(exportOffset + 32));
+    for (let i = 0; i < count; i += 1) {
+      let j = toOffset(binary.readUInt32LE(namesOffset + i * 4));
+      let name = '';
+      while (j > 0 && binary[j]) name += String.fromCharCode(binary[j++]);
+      names.push(name);
+    }
+  }
+  if (!names.includes('WenderInit')) {
+    problems.push(`build/Wender.dll does not export WenderInit (exports: ${names.join(', ') || 'none'})`);
+  } else {
+    console.log(`build/Wender.dll: x64 DLL, exports ${names.join(', ')}`);
+  }
+} else {
+  console.log('build/Wender.dll not here yet - run the "Build in-game component" workflow');
+}
+
 if (problems.length) {
   console.error('component check failed:');
   for (const p of problems) console.error('  -', p);
