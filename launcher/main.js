@@ -156,16 +156,25 @@ function cacheSkin(name, dataUrl) {
  */
 async function completeSignIn(profile) {
   const { gamertag, xuid } = profile;
-  const skin = (await bedrockSkin(xuid, gamertag, getSkinCacheDir())) || { png: null };
-  if (skin.png) cacheSkin(gamertag, skin.png);
-  account = {
-    signedIn: true,
-    name: gamertag,
-    source: 'microsoft',
-    skin: skin.png ? { png: skin.png, cached: false } : { png: cachedSkin(gamertag), cached: true },
-  };
+  const skin = await skinForAccount(gamertag, xuid);
+  account = { signedIn: true, name: gamertag, source: 'microsoft', skin };
   accountStore.save({ selected: gamertag });
   return account;
+}
+
+/**
+ * The skin for an account: looked up fresh, falling back to whatever was kept
+ * last time. A signed-in account that already exists gets this on boot too, so
+ * a skin that could not be read once is not stuck as "No skin yet" for good.
+ */
+async function skinForAccount(gamertag, xuid) {
+  const found = (await bedrockSkin(xuid, gamertag, getSkinCacheDir())) || { png: null };
+  if (found.png) {
+    cacheSkin(gamertag, found.png);
+    return { png: found.png, cached: false };
+  }
+  const kept = cachedSkin(gamertag);
+  return { png: kept, cached: true };
 }
 
 /**
@@ -200,6 +209,15 @@ async function refreshAccount() {
     source: 'microsoft',
     skin: { png: cachedSkin(saved.gamertag), cached: true },
   };
+  // Kept for compatibility with the old cached file name; the fresh lookup
+  // below is what fills in a skin that was missing.
+  skinForAccount(saved.gamertag, saved.xuid)
+    .then((skin) => {
+      if (!account.signedIn || account.name !== saved.gamertag) return;
+      account = { ...account, skin };
+      broadcast({ state: currentState() });
+    })
+    .catch(() => {});
   return account;
 }
 

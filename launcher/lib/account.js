@@ -11,6 +11,8 @@ const https = require('https');
 const SESSION_HOST = 'https://sessionserver.mojang.com';
 const PROFILE_HOST = 'https://api.mojang.com';
 const TEXTURE_HOST = 'textures.minecraft.net';
+// Bedrock skins by XUID: works for a player who has no Java account at all.
+const GEYSER_HOST = 'https://api.geysermc.org';
 const MAX_SKIN_BYTES = 512 * 1024;
 const MAX_JSON_BYTES = 64 * 1024;
 const HISTORY_LIMIT = 4;
@@ -92,8 +94,25 @@ function parseJson(buffer) {
   }
 }
 
-/** name -> UUID -> signed texture property -> skin PNG URL. */
-async function skinUrlForName(name) {
+/**
+ * The skin a gamertag carries, by a lookup route:
+ *   java  - the Java profile endpoints (the Java account of the same name)
+ *   boxed - BoxedMinecrafts' Xbox lookup (a Bedrock gamertag, no Java needed)
+ */
+async function skinUrlForName(name, route) {
+  if (route === 'bedrock') {
+    // GeyserMC keeps the last skin a Bedrock player used on a server: the
+    // answer is a signed texture property, exactly like Java's.
+    const answer = await getBuffer(`${GEYSER_HOST}/v2/skin/${encodeURIComponent(name)}`, {
+      timeout: LOOKUP_TIMEOUT,
+      headers: { Accept: 'application/json' },
+    });
+    if (!answer.ok) return { ok: false, reason: answer.reason };
+    const data = parseJson(answer.body);
+    if (!data || typeof data.value !== 'string') return { ok: false, reason: 'no-skin' };
+    return textureSkinUrl(data.value);
+  }
+
   const lookup = await getBuffer(`${PROFILE_HOST}/users/profiles/minecraft/${encodeURIComponent(name)}`);
   if (!lookup.ok) return { ok: false, reason: lookup.reason };
 
@@ -110,9 +129,18 @@ async function skinUrlForName(name) {
     : null;
   if (!textures || typeof textures.value !== 'string') return { ok: false, reason: 'no-textures' };
 
+  const skin = textureSkinUrl(textures.value);
+  return skin.ok ? { ...skin, name: String(profile.name || name) } : skin;
+}
+
+/**
+ * A signed texture property (base64 JSON) -> the skin PNG's URL. Only the
+ * textures host is accepted, over https.
+ */
+function textureSkinUrl(value) {
   let decoded;
   try {
-    decoded = JSON.parse(Buffer.from(textures.value, 'base64').toString('utf8'));
+    decoded = JSON.parse(Buffer.from(value, 'base64').toString('utf8'));
   } catch {
     return { ok: false, reason: 'unreadable' };
   }
@@ -129,7 +157,7 @@ async function skinUrlForName(name) {
   }
   if (url.hostname !== TEXTURE_HOST) return { ok: false, reason: 'unexpected-host' };
 
-  return { ok: true, url: url.toString(), name: String(profile.name || name) };
+  return { ok: true, url: url.toString() };
 }
 
 /**
@@ -137,9 +165,9 @@ async function skinUrlForName(name) {
  * launcher still shows it with no connection.
  * Resolves { png, cached } or { png: null, reason }.
  */
-async function fetchSkin(cacheDir, name) {
+async function fetchSkin(cacheDir, name, route = 'java') {
   const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'player';
-  const file = path.join(cacheDir, `skin-${slug}.png`);
+  const file = path.join(cacheDir, `skin-${route}-${slug}.png`);
   const cachedPng = () => {
     try {
       return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
@@ -148,7 +176,7 @@ async function fetchSkin(cacheDir, name) {
     }
   };
 
-  const located = isValidName(name) ? await skinUrlForName(name) : { ok: false, reason: 'bad-name' };
+  const located = isValidName(name) ? await skinUrlForName(name, route) : { ok: false, reason: 'bad-name' };
   const downloaded = located.ok ? await getBuffer(located.url) : { ok: false };
 
   if (!downloaded.ok) {
@@ -400,23 +428,14 @@ async function xboxProfile(userHash, xsts) {
  * they are only a fallback when Java has nothing.
  */
 async function bedrockSkin(xuid, gamertag, cacheDir) {
-  if (cacheDir && isValidName(gamertag)) {
-    const java = await fetchSkin(cacheDir, gamertag);
-    if (java.png) return { png: java.png, cached: java.cached, from: 'java' };
-  }
-  if (!xuid) return { png: null, reason: 'no-xuid' };
-  const endpoints = [
-    `https://api.mcprofile.io/api/v1/bedrock/xuid/${encodeURIComponent(xuid)}`,
-    `https://api.geysermc.org/v2/skin/${encodeURIComponent(xuid)}`,
-  ];
-  for (const endpoint of endpoints) {
-    const result = await getBuffer(endpoint, { timeout: LOOKUP_TIMEOUT, headers: { Accept: 'application/json' } });
-    if (!result.ok) continue;
-    const data = parseJson(result.body);
-    const raw = data && (data.skin_url || data.skinUrl || data.skins?.skin_url);
-    if (typeof raw !== 'string' || !/^https?:\/\//i.test(raw)) continue;
-    const png = await getBuffer(raw.replace(/^http:\/\//i, 'https://'), { timeout: LOOKUP_TIMEOUT });
-    if (png.ok) return { png: `data:image/png;base64,${png.body.toString('base64')}`, cached: false, from: 'bedrock' };
+  if (!cacheDir) return { png: null, reason: 'no-cache-dir' };
+  // A Java account of the same gamertag first, then the Bedrock account itself.
+  const routes = [];
+  if (isValidName(gamertag)) routes.push({ route: 'java', key: gamertag });
+  if (xuid) routes.push({ route: 'bedrock', key: String(xuid) });
+  for (const { route, key } of routes) {
+    const found = await fetchSkin(cacheDir, key, route);
+    if (found.png) return { png: found.png, cached: found.cached, from: route };
   }
   return { png: null, reason: 'no-skin' };
 }
