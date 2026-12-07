@@ -14,8 +14,7 @@ const els = {
   notes: $('notes'),
   // account panel
   stage: $('skinStage'),
-  canvas: $('skinCanvas'),
-  spin: $('skinSpin'),
+  face: $('skinFace'),
   skeleton: $('skinSkeleton'),
   empty: $('skinEmpty'),
   name: $('accountName'),
@@ -40,7 +39,6 @@ const els = {
 };
 
 const IDLE_LABEL = 'Launch Minecraft';
-const view = window.WenderSkinView.create(els.canvas);
 
 let state = { account: null, accounts: { selected: null, history: [] } };
 let skinRequest = 0;
@@ -90,14 +88,12 @@ function setStage(name) {
   els.stage.dataset.state = name; // empty | loading | ready
   els.skeleton.hidden = name !== 'loading';
   els.empty.hidden = name !== 'empty';
-  if (name === 'ready') {
-    view.start();
-  } else {
-    view.stop();
-    if (name === 'empty') view.clear();
-  }
 }
 
+/**
+ * Show the player's face. The skin is a 64x64 texture whose face is the 8x8
+ * square at (8, 8); CSS crops exactly that region and scales it up sharp.
+ */
 function loadSkin(png) {
   const request = ++skinRequest;
   if (!png) {
@@ -107,14 +103,12 @@ function loadSkin(png) {
   const img = new Image();
   img.onload = () => {
     if (request !== skinRequest) return;
-    els.spin.hidden = false;
-    view.setSkin(img);
+    els.face.style.backgroundImage = `url("${png}")`;
     setStage('ready');
-    // the panel may have been laid out after the animation started
-    requestAnimationFrame(() => view.redraw());
   };
   img.onerror = () => {
     if (request !== skinRequest) return;
+    els.face.style.backgroundImage = '';
     setStage('empty');
     els.empty.textContent = 'That skin could not be read';
   };
@@ -165,6 +159,7 @@ function renderAccount() {
   if (account.skin && account.skin.png) {
     loadSkin(account.skin.png);
   } else {
+    els.face.style.backgroundImage = '';
     setStage('empty');
     els.empty.textContent = account.signedIn && account.name ? 'No skin yet' : 'Sign in to see your skin';
   }
@@ -346,6 +341,6 @@ els.launch.addEventListener('click', async () => {
   }
 });
 
-window.addEventListener('resize', () => view.redraw());
+
 
 init();

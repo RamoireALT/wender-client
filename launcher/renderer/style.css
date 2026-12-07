@@ -641,32 +641,36 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
   pointer-events: none;
 }
 
-.skin-spin {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  place-items: center;
-  min-height: 0;
-  opacity: 0;
-  transform: translateY(6px) scale(0.98);
-  transition: opacity 0.35s var(--ease), transform 0.35s var(--ease);
-  pointer-events: none;
+/* The face, flat: the 8x8 head-front of the skin, blown up and pixel-sharp.
+   At 800% the whole 64x64 texture is 8 boxes wide, so the box holds exactly
+   8x8 texels. The face starts at texel 8,8 = one box in. A percentage
+   background-position is a share of (image - box) = 7 boxes, so one box is
+   1/7 = 14.2857% - a fixed px offset would only line up at one box size. */
+.skin-face {
+  width: min(58%, 190px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background-color: rgba(24, 17, 38, 0.9);
+  background-repeat: no-repeat;
+  background-size: 800% 800%;
+  background-position: -14.2857% -14.2857%;
+  image-rendering: pixelated;
+  box-shadow:
+    0 18px 40px rgba(5, 3, 10, 0.55),
+    0 0 0 1px rgba(160, 107, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  animation: rise 0.4s var(--ease);
 }
-.skin-stage[data-state="ready"] .skin-spin { opacity: 1; transform: none; }
-
-#skinCanvas {
-  /* fit the stage in both directions, whatever its 360x440 backing size */
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  display: block;
-  cursor: grab;
-  touch-action: none;
+.skin-stage[data-state="ready"] .skin-face {
+  animation: rise 0.4s var(--ease), faceFloat 7s ease-in-out infinite;
 }
-#skinCanvas.grabbing { cursor: grabbing; }
+@keyframes faceFloat {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skin-stage[data-state="ready"] .skin-face { animation: rise 0.4s var(--ease); }
+}
 
 .skin-skeleton {
   position: absolute;
