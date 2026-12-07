@@ -1,7 +1,9 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
 const { createAccountStore, detectAccount, fetchSkin, isValidName } = require('./lib/account');
 const bedrock = require('./lib/bedrock');
@@ -10,11 +12,24 @@ const bedrock = require('./lib/bedrock');
 const WINDOW_WIDTH = 960;
 const WINDOW_HEIGHT = 540;
 
+const UPDATE_CHECK_DELAY = 5000; // let the window show up first
+const UPDATE_RECHECK_EVERY = 3 * 60 * 60 * 1000; // and every few hours while open
+
 let mainWindow = null;
 let configStore = null;
 let accountStore = null;
 let minecraft = { installed: false, familyName: null };
 let account = { signedIn: false, name: null, skin: null };
+
+// What the window shows about updates.
+let updateState = {
+  supported: false, // only an installed build can replace itself
+  status: 'idle', // idle | checking | none | available | downloading | ready | error | dev
+  version: app.getVersion(),
+  latest: null,
+  percent: 0,
+  message: '',
+};
 
 // In a packaged build the add-on lives in <resources>/addon,
 // during development it is the sibling ../addon folder.
@@ -60,6 +75,7 @@ function currentState() {
     settings: configStore.load(),
     account,
     accounts: accountStore.load(),
+    update: updateState,
   };
 }
 
@@ -82,6 +98,102 @@ async function refreshAccount() {
   account = await detectAccount(getSkinCacheDir());
   return account;
 }
+
+/* ----------------------------------------------------------------- updates */
+
+function setUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:state', updateState);
+  }
+}
+
+/**
+ * Auto-update from this project's GitHub releases.
+ *
+ * electron-updater reads the release feed the build was published with
+ * (owner/repo in package.json > build > publish). The repository is private,
+ * so a token is needed to read it — it is never written into the build:
+ * the updater takes one from the GH_TOKEN / GITHUB_TOKEN environment
+ * variable, which can be set for the launcher in Windows.
+ * `private` is what tells it to use the authenticated GitHub API.
+ */
+function setupUpdater() {
+  if (!app.isPackaged) {
+    setUpdateState({ supported: false, status: 'dev', message: 'Updates only work in the installed build.' });
+    return;
+  }
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+  autoUpdater.private = true;
+
+  // electron-updater writes this into the build from package.json's publish
+  // settings; without it there is no feed to ask.
+  const feedConfig = path.join(process.resourcesPath, 'app-update.yml');
+  if (!fs.existsSync(feedConfig)) {
+    setUpdateState({
+      supported: false,
+      status: 'error',
+      message: 'This build has no update feed configured.',
+    });
+    return;
+  }
+
+  setUpdateState({ supported: true, status: 'idle', version: app.getVersion() });
+
+  autoUpdater.on('checking-for-update', () => setUpdateState({ status: 'checking', message: 'Checking for updates…' }));
+
+  autoUpdater.on('update-available', (info) => {
+    setUpdateState({
+      status: 'available',
+      latest: info && info.version ? info.version : null,
+      percent: 0,
+      message: `Version ${info && info.version ? info.version : 'newer'} is downloading…`,
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    setUpdateState({ status: 'none', latest: null, percent: 0, message: '' });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    const percent = Math.max(0, Math.min(100, Math.round(progress && progress.percent ? progress.percent : 0)));
+    setUpdateState({ status: 'downloading', percent, message: `Downloading update… ${percent}%` });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    setUpdateState({
+      status: 'ready',
+      latest: info && info.version ? info.version : null,
+      percent: 100,
+      message: 'Update ready — it installs when the launcher closes.',
+    });
+  });
+
+  autoUpdater.on('error', (error) => {
+    const raw = String((error && (error.message || error)) || 'unknown error');
+    let message = 'Could not check for updates.';
+    if (/401|403|Not Found|404|authentication|token/i.test(raw)) {
+      message = 'Update check failed: the repository is private, so the launcher needs a GitHub token (GH_TOKEN).';
+    } else if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|net::/i.test(raw)) {
+      message = 'Update check failed: no connection to GitHub.';
+    }
+    setUpdateState({ status: 'error', message });
+  });
+
+  const check = () => {
+    autoUpdater.checkForUpdates().catch(() => {
+      // the 'error' event above already reports it
+    });
+  };
+
+  setTimeout(check, UPDATE_CHECK_DELAY);
+  setInterval(check, UPDATE_RECHECK_EVERY).unref?.();
+}
+
+/* -------------------------------------------------------------------- ipc */
 
 function registerIpc() {
   ipcMain.handle('state:get', () => currentState());
@@ -115,6 +227,24 @@ function registerIpc() {
     accountStore.save({ selected: '' });
     await refreshAccount();
     return currentState();
+  });
+
+  ipcMain.handle('update:check', async () => {
+    if (!app.isPackaged) return updateState;
+    setUpdateState({ status: 'checking', message: 'Checking for updates…' });
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch {
+      // reported through the error event
+    }
+    return updateState;
+  });
+
+  // Restart into the downloaded version. Only ever on the user's click.
+  ipcMain.handle('update:install', () => {
+    if (updateState.status !== 'ready') return { ok: false };
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    return { ok: true };
   });
 
   ipcMain.handle('game:launch', async () => {
@@ -175,6 +305,7 @@ if (!app.requestSingleInstanceLock()) {
     configStore = createConfigStore(app.getPath('userData'));
     accountStore = createAccountStore(app.getPath('userData'));
     registerIpc();
+    setupUpdater();
     await Promise.all([refreshMinecraft(), refreshAccount()]);
     createWindow();
   });

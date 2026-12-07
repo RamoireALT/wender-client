@@ -38,9 +38,27 @@ npm install
 npm run dist
 ```
 
-The files appear in `launcher/dist/` (a portable `.exe` and an installer).
+The installer appears in `launcher/dist/` (`Wender Client Setup <version>.exe`).
 
-Or let GitHub build it: every push to `main` that touches `launcher/` or `addon/` runs the **Build launcher** workflow, and the `.exe` files are attached to the run under **Artifacts**. Pushing a tag like `v0.1.0` also publishes them as a GitHub release.
+## Auto updates
+
+Install the launcher once and it keeps itself current from this repository's GitHub releases: it
+checks on start and every three hours, downloads in the background, and installs when it closes.
+
+To publish a new version, push a tag that matches `launcher/package.json`'s version:
+
+```
+cd launcher
+npm version patch --no-git-tag-version
+git commit -am "Release" && git tag v$(node -p "require('./package.json').version")
+git push && git push --tags
+```
+
+The **Build launcher** workflow builds and publishes the release. Pushes without a version only
+build, and their `.exe` files stay in the run's **Artifacts**.
+
+Because this repository is private, the launcher needs a read-only GitHub token in the `GH_TOKEN`
+environment variable to read releases — see [UPDATES.md](UPDATES.md).
 
 ## Notes
 

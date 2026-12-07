@@ -40,6 +40,16 @@
         <button id="recheckBtn" class="link" type="button">Re-check</button>
       </section>
 
+      <section id="updateBar" class="update" data-status="idle" aria-live="polite" hidden>
+        <span class="update-icon" aria-hidden="true"></span>
+        <div class="update-text">
+          <span id="updateMessage">Checking for updates…</span>
+          <span id="updateVersion" class="update-version"></span>
+        </div>
+        <div class="update-bar" aria-hidden="true"><span id="updateFill"></span></div>
+        <button id="updateBtn" class="ghost small" type="button" hidden>Restart &amp; update</button>
+      </section>
+
       <section class="card options">
         <h2>Options</h2>
         <label class="check">
@@ -60,6 +70,10 @@
         </button>
         <p id="message" class="message" aria-live="polite"></p>
         <ul id="notes" class="notes"></ul>
+        <p class="version-line">
+          <span id="versionLabel">Wender Client</span>
+          <button id="checkUpdateBtn" class="link inline" type="button" hidden>Check for updates</button>
+        </p>
       </div>
     </section>
 

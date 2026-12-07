@@ -28,6 +28,14 @@ const els = {
   input: $('accountInput'),
   auto: $('accountAuto'),
   refresh: $('accountRefresh'),
+  // updates
+  updateBar: $('updateBar'),
+  updateMessage: $('updateMessage'),
+  updateVersion: $('updateVersion'),
+  updateFill: $('updateFill'),
+  updateBtn: $('updateBtn'),
+  versionLabel: $('versionLabel'),
+  checkUpdateBtn: $('checkUpdateBtn'),
 };
 
 const IDLE_LABEL = 'Launch Minecraft';
@@ -168,6 +176,51 @@ async function pickAccount(name) {
   renderStatus(state);
 }
 
+/* ----------------------------------------------------------------- updates */
+
+const HIDDEN_UPDATE_STATES = ['idle', 'none', 'dev'];
+
+function renderUpdate(update) {
+  if (!update) return;
+  const status = update.status || 'idle';
+
+  els.versionLabel.textContent = update.version ? `Wender Client v${update.version}` : 'Wender Client';
+  els.checkUpdateBtn.hidden = !update.supported || status === 'checking' || status === 'downloading';
+  const hidden = HIDDEN_UPDATE_STATES.includes(status);
+  els.updateBar.hidden = hidden;
+  if (hidden) return;
+
+  els.updateBar.dataset.status = status;
+  els.updateMessage.textContent = update.message || '';
+  els.updateVersion.textContent =
+    update.latest && update.latest !== update.version ? `Now on v${update.version} · new v${update.latest}` : '';
+  els.updateBtn.hidden = status !== 'ready';
+  // set once the bar is on screen, or a hidden element takes no transition
+  const percent = status === 'ready' ? 100 : update.percent || 0;
+  requestAnimationFrame(() => {
+    els.updateFill.style.width = `${percent}%`;
+  });
+}
+
+async function checkForUpdate() {
+  els.checkUpdateBtn.disabled = true;
+  try {
+    renderUpdate(await window.wender.checkUpdate());
+  } finally {
+    els.checkUpdateBtn.disabled = false;
+  }
+}
+
+els.checkUpdateBtn.addEventListener('click', checkForUpdate);
+
+els.updateBtn.addEventListener('click', async () => {
+  els.updateBtn.disabled = true;
+  const result = await window.wender.installUpdate();
+  if (!result || !result.ok) els.updateBtn.disabled = false;
+});
+
+window.wender.onUpdate(renderUpdate);
+
 /* ------------------------------------------------------------------- wire */
 
 async function init() {
@@ -175,6 +228,7 @@ async function init() {
   els.installPacks.checked = state.settings.installPacks;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   renderStatus(state);
+  renderUpdate(state.update);
   setStage(state.account && state.account.signedIn ? 'loading' : 'empty');
   renderAccount();
 }
