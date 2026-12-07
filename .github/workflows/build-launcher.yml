@@ -72,6 +72,7 @@ jobs:
             npm version "$VERSION" --no-git-tag-version --allow-same-version
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           else
             echo "No version given: build only, no release."
             echo "release=false" >> "$GITHUB_OUTPUT"
@@ -79,6 +80,17 @@ jobs:
 
       # The installed launcher downloads from the release assets, so a real
       # release is what it needs — not an Actions artifact.
+      # electron-builder uploads the .blockmap and the .exe as two parallel
+      # publish tasks. On a tag push, GitHub has already made an (empty)
+      # release for the tag, so both tasks try to create one and the second
+      # gets 422 already_exists. The draft makes them attach to one release.
+      - name: Create the release to publish into
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" --draft --title "Wender Client ${{ steps.version.outputs.version }}" --notes "Built from ${{ github.sha }}."
+
       - name: Build and publish release
         if: steps.version.outputs.release == 'true'
         run: npm run dist:publish
