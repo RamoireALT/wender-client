@@ -7,7 +7,7 @@ cd "$(dirname "$0")/launcher"
 
 VERSION="${1:-}"
 if [ -z "$VERSION" ]; then
-  echo "usage: sh release.sh 0.1.0" >&2
+  echo "usage: sh release.sh BETA 0.1.1" >&2
   exit 1
 fi
 VERSION="${VERSION#v}"
