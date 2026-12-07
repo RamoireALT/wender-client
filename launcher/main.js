@@ -372,11 +372,16 @@ function setupUpdater() {
 
   autoUpdater.on('error', (error) => {
     const raw = String((error && (error.message || error)) || 'unknown error');
-    let message = 'Could not check for updates.';
-    if (/401|403|Not Found|404|authentication|token/i.test(raw)) {
-      message = 'Update check failed: the update repository is not public, so the launcher cannot read it.';
+    // Say what actually happened: every cause here has a different fix.
+    let message;
+    if (/latest\.yml|404|Not Found/i.test(raw)) {
+      message = 'No release to update from yet — publish one (a v* tag) to turn updates on.';
+    } else if (/401|403|authentication|token|private/i.test(raw)) {
+      message = 'Update check failed: the update repository is not readable.';
     } else if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|net::/i.test(raw)) {
       message = 'Update check failed: no connection to GitHub.';
+    } else {
+      message = `Could not check for updates: ${raw.split('\n')[0].slice(0, 120)}`;
     }
     setUpdateState({ status: 'error', message });
   });

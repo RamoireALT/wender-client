@@ -1,0 +1,27 @@
+#!/bin/sh
+# Publish a launcher release: sets the version, tags it, pushes the tag.
+# The Build launcher workflow then builds the installer and publishes the
+# release that installed launchers update from.
+set -e
+cd "$(dirname "$0")/launcher"
+
+VERSION="${1:-}"
+if [ -z "$VERSION" ]; then
+  echo "usage: sh release.sh 0.1.0" >&2
+  exit 1
+fi
+VERSION="${VERSION#v}"
+
+echo "Setting version $VERSION"
+npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+cd ..
+git add launcher/package.json launcher/package-lock.json
+git commit -m "Release v$VERSION" || echo "nothing to commit"
+git tag -f "v$VERSION"
+echo "Pushing v$VERSION"
+git push
+git push --tags
+echo
+echo "Pushed v$VERSION — the Build launcher workflow now publishes the release."
+echo "Watch it with: gh run watch   (or the Actions tab)"
