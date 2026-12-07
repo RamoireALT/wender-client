@@ -228,6 +228,75 @@ button.link:hover { color: #dcc4ff; background: var(--accent-soft); text-decorat
 button.link:active { transform: translateY(1px); }
 button.link:disabled { color: var(--muted); cursor: default; text-decoration: none; background: none; }
 
+/* ---------- sign in ---------- */
+
+.signin-btn {
+  appearance: none;
+  width: 100%;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #8b46ff, #b06bff);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(139, 70, 255, 0.28);
+  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease), filter 0.15s;
+}
+.signin-btn:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(139, 70, 255, 0.36); }
+.signin-btn:active { transform: translateY(0); }
+.signin-btn:disabled { filter: grayscale(0.4) brightness(0.85); cursor: default; }
+
+.signin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: rgba(160, 107, 255, 0.07);
+  border: 1px solid rgba(160, 107, 255, 0.24);
+  border-radius: 12px;
+  animation: rise 0.3s var(--ease);
+}
+.signin-panel[hidden] { display: none; }
+.signin-lead { margin: 0; font-size: 12px; color: var(--muted); }
+
+.signin-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(13, 10, 20, 0.6);
+  border-radius: 9px;
+}
+.signin-code-text {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 20px;
+  letter-spacing: 3px;
+  color: var(--text);
+  user-select: all;
+}
+
+.signin-note { margin: 0; font-size: 11.5px; color: var(--muted); }
+.signin-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.icon-btn.copied { color: var(--ok); }
+
+.signin-error {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #ffb3bd;
+  background: rgba(255, 107, 129, 0.08);
+  border: 1px solid rgba(255, 107, 129, 0.26);
+  border-radius: 9px;
+}
+.signin-error[hidden] { display: none; }
+
+.signout { align-self: flex-start; }
+
 /* ---------- update bar ---------- */
 
 .update {
@@ -576,7 +645,9 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
+  min-height: 0;
   opacity: 0;
   transform: translateY(6px) scale(0.98);
   transition: opacity 0.35s var(--ease), transform 0.35s var(--ease);
@@ -585,30 +656,17 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
 .skin-stage[data-state="ready"] .skin-spin { opacity: 1; transform: none; }
 
 #skinCanvas {
+  /* fit the stage in both directions, whatever its 360x440 backing size */
   width: 100%;
   height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   display: block;
   cursor: grab;
   touch-action: none;
 }
 #skinCanvas.grabbing { cursor: grabbing; }
-
-/* the stand-in head, shown when there is no skin to draw */
-.skin-head {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 128px;
-  height: 128px;
-  margin: -64px 0 0 -64px;
-  image-rendering: pixelated;
-  border-radius: 4px;
-  box-shadow: 0 0 0 2px rgba(160, 107, 255, 0.35);
-  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.5));
-  animation: rise 0.4s var(--ease);
-}
-.skin-head[hidden] { display: none; }
-
 
 .skin-skeleton {
   position: absolute;

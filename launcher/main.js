@@ -5,7 +5,7 @@ const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
-const { createAccountStore, detectAccount, fetchSkin, isValidName } = require('./lib/account');
+const { createAccountStore, startSignIn, pollSignIn, xstsFor, xboxProfile, bedrockSkin, fetchSkin, isValidName } = require('./lib/account');
 const bedrock = require('./lib/bedrock');
 
 // 16:9, sized so the layout has room to breathe on a 1080p screen.
@@ -65,6 +65,11 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
 
+  mainWindow.on('closed', () => {
+    cancelSignIn();
+    mainWindow = null;
+  });
+
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
@@ -75,6 +80,7 @@ function currentState() {
     settings: configStore.load(),
     account,
     accounts: accountStore.load(),
+    signIn: signInState(),
     update: updateState,
   };
 }
@@ -84,27 +90,208 @@ async function refreshMinecraft() {
   return minecraft;
 }
 
+// The sign-in in progress (one at a time), and the last account this launcher signed in with.
+let signIn = null; // { deviceCode, userCode, url, expiresAt, timer, cancelled }
+let savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+
+/** Read the saved account, if the last sign-in was remembered. */
+function loadSavedAccount() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(accountFile(), 'utf8'));
+    savedAccount = {
+      gamertag: isValidName(raw && raw.gamertag) ? raw.gamertag : null,
+      xuid: raw && raw.xuid ? String(raw.xuid) : null,
+      refreshToken: raw && raw.refreshToken ? String(raw.refreshToken) : null,
+    };
+  } catch {
+    savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+  }
+  return savedAccount;
+}
+
+function saveAccount(next) {
+  savedAccount = { ...savedAccount, ...next };
+  try {
+    fs.mkdirSync(path.dirname(accountFile()), { recursive: true });
+    fs.writeFileSync(accountFile(), JSON.stringify(savedAccount));
+    // The refresh token is a password: keep it readable by this Windows user only.
+    try {
+      fs.chmodSync(accountFile(), 0o600);
+    } catch {
+      // A filesystem without permissions: the file is still in the app's own folder.
+    }
+  } catch {
+    // Not remembering the account only costs a sign-in next time.
+  }
+}
+
+function accountFile() {
+  return path.join(app.getPath('userData'), 'account.json');
+}
+
+/** A skin as a data URL, kept on disk so the player's own skin shows offline. */
+function cachedSkin(name) {
+  try {
+    const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
+    return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+function cacheSkin(name, dataUrl) {
+  if (!dataUrl) return;
+  try {
+    const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
+    fs.mkdirSync(getSkinCacheDir(), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(String(dataUrl).split(',')[1] || '', 'base64'));
+  } catch {
+    // A cache miss only costs a blank skin next time.
+  }
+}
+
 /**
- * Work out which account to show: one picked earlier, else whoever this PC is
- * signed in with. Falls back to the last known name with no skin.
+ * Finish a sign-in: the Xbox profile gives the gamertag, and its XUID gives the
+ * skin. Only the in-game name is ever shown or kept.
+ */
+async function completeSignIn(profile) {
+  const { gamertag, xuid } = profile;
+  const skin = (await bedrockSkin(xuid)) || { png: null };
+  if (skin.png) cacheSkin(gamertag, skin.png);
+  account = {
+    signedIn: true,
+    name: gamertag,
+    source: 'microsoft',
+    skin: skin.png ? { png: skin.png, cached: false } : { png: cachedSkin(gamertag), cached: true },
+  };
+  accountStore.save({ selected: gamertag });
+  return account;
+}
+
+/**
+ * Sign in again silently with the remembered account, so a launch after a
+ * restart needs no code. Resolves true when the account is back.
+ */
+async function resumeAccount() {
+  const saved = loadSavedAccount();
+  if (!saved.refreshToken || !saved.gamertag) return false;
+  const xsts = await xstsFor(saved.refreshToken);
+  if (!xsts.ok) return false;
+  saveAccount({ refreshToken: xsts.refreshToken });
+  const profile = await xboxProfile(xsts.userHash, xsts.xsts);
+  const gamertag = profile.gamertag || saved.gamertag;
+  await completeSignIn({ gamertag, xuid: profile.xuid || saved.xuid });
+  return true;
+}
+
+/**
+ * What the launcher knows about the account right now. Nothing is read off
+ * the computer: the account is whichever one was signed in to the launcher.
  */
 async function refreshAccount() {
-  // Who this PC is signed in with, always, so the account list stays complete.
-  const local = await detectAccount(getSkinCacheDir());
-  const saved = accountStore.load();
-  if (saved.selected) {
-    const skin = await fetchSkin(getSkinCacheDir(), saved.selected);
-    account = {
-      signedIn: true,
-      name: saved.selected,
-      source: 'manual',
-      skin,
-      others: local.signedIn ? local.others : [],
-    };
+  const saved = loadSavedAccount();
+  if (!saved.gamertag) {
+    account = { signedIn: false, name: null, source: null, skin: null };
     return account;
   }
-  account = local;
+  account = {
+    signedIn: true,
+    name: saved.gamertag,
+    source: 'microsoft',
+    skin: { png: cachedSkin(saved.gamertag), cached: true },
+  };
   return account;
+}
+
+function cancelSignIn() {
+  if (signIn && signIn.timer) clearInterval(signIn.timer);
+  signIn = null;
+}
+
+function signInState() {
+  if (!signIn) return { active: false };
+  return {
+    active: true,
+    url: signIn.url,
+    code: signIn.userCode,
+    expiresIn: Math.max(0, Math.round((signIn.expiresAt - Date.now()) / 1000)),
+  };
+}
+
+/**
+ * Start a sign-in: a code for the person to enter on Microsoft's page, then a
+ * poll until they have done it. The window is told as it goes.
+ */
+async function beginSignIn() {
+  cancelSignIn();
+  const started = await startSignIn();
+  if (!started.ok) {
+    return { ok: false, message: started.message || 'Could not reach Microsoft. Check your connection and try again.' };
+  }
+
+  const current = {
+    deviceCode: started.deviceCode,
+    userCode: started.userCode,
+    url: started.url,
+    expiresAt: Date.now() + started.expiresIn * 1000,
+    timer: null,
+  };
+  signIn = current;
+  broadcast({ signIn: signInState() });
+
+  const interval = Math.max(3, started.interval) * 1000;
+  current.timer = setInterval(async () => {
+    if (signIn !== current) return;
+    if (Date.now() > current.expiresAt) {
+      cancelSignIn();
+      broadcast({ signIn: { active: false, error: 'The code expired. Try again to get a new one.' } });
+      return;
+    }
+
+    const polled = await pollSignIn(current.deviceCode);
+    if (signIn !== current) return;
+    if (polled.pending) return;
+
+    cancelSignIn();
+    if (!polled.ok) {
+      broadcast({ signIn: { active: false, error: polled.message || 'Sign-in failed.' } });
+      return;
+    }
+
+    broadcast({ signIn: { active: false, working: true } });
+    const xsts = await xstsFor(polled.refreshToken);
+    if (!xsts.ok) {
+      broadcast({
+        signIn: {
+          active: false,
+          error:
+            xsts.reason === 'no-xbox-profile'
+              ? 'That Microsoft account has no Xbox profile yet. Create one at xbox.com, then sign in again.'
+              : 'Xbox Live did not accept the sign-in. Try again.',
+        },
+      });
+      return;
+    }
+
+    const profile = await xboxProfile(xsts.userHash, xsts.xsts);
+    if (!profile.gamertag) {
+      broadcast({ signIn: { active: false, error: 'Signed in, but Xbox did not return a gamertag.' } });
+      return;
+    }
+
+    saveAccount({ gamertag: profile.gamertag, xuid: profile.xuid, refreshToken: xsts.refreshToken });
+    await completeSignIn({ gamertag: profile.gamertag, xuid: profile.xuid });
+    broadcast({ signIn: { active: false, done: true }, state: currentState() });
+  }, interval);
+
+  return { ok: true, ...signInState() };
+}
+
+/** Send a patch to the window, if it is open. */
+function broadcast(patch) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:patch', patch);
+  }
 }
 
 /* ----------------------------------------------------------------- updates */
@@ -135,7 +322,10 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
-  autoUpdater.private = true;
+  // Public releases need no token, so anyone who installs the launcher can
+  // update. A private repository would need GH_TOKEN on every player's PC,
+  // which is exactly what must not happen — hence the plain feed below.
+  autoUpdater.private = false;
 
   // electron-updater writes this into the build from package.json's publish
   // settings; without it there is no feed to ask.
@@ -184,7 +374,7 @@ function setupUpdater() {
     const raw = String((error && (error.message || error)) || 'unknown error');
     let message = 'Could not check for updates.';
     if (/401|403|Not Found|404|authentication|token/i.test(raw)) {
-      message = 'Update check failed: the repository is private, so the launcher needs a GitHub token (GH_TOKEN).';
+      message = 'Update check failed: the update repository is not public, so the launcher cannot read it.';
     } else if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|net::/i.test(raw)) {
       message = 'Update check failed: no connection to GitHub.';
     }
@@ -221,19 +411,48 @@ function registerIpc() {
     return currentState();
   });
 
-  // Pick an account name to show (from the history or typed in).
-  ipcMain.handle('account:select', async (_event, name) => {
-    const clean = typeof name === 'string' ? name.trim() : '';
-    if (!isValidName(clean)) return currentState();
-    accountStore.save({ selected: clean });
-    await refreshAccount();
-    return currentState();
+  // Sign in with Microsoft: returns a code to enter, then the window is told.
+  ipcMain.handle('account:signin', async () => {
+    const started = await beginSignIn();
+    return { ...started, signIn: signInState(), state: currentState() };
   });
 
-  // Back to whatever this PC is signed in with.
-  ipcMain.handle('account:auto', async () => {
+  // Only Microsoft's own sign-in page is ever opened from the window.
+  ipcMain.handle('shell:open-signin', (_event, url) => {
+    let target;
+    try {
+      target = new URL(String(url || ''));
+    } catch {
+      return { ok: false };
+    }
+    const allowed = target.protocol === 'https:' && (target.hostname === 'microsoft.com' || target.hostname.endsWith('.microsoft.com'));
+    if (!allowed) return { ok: false };
+    shell.openExternal(target.toString());
+    return { ok: true };
+  });
+
+  ipcMain.handle('account:cancel', () => {
+    cancelSignIn();
+    broadcast({ signIn: { active: false } });
+    return { ok: true };
+  });
+
+  // Sign out: the remembered account and its skin cache go.
+  ipcMain.handle('account:signout', () => {
+    cancelSignIn();
+    const name = savedAccount.gamertag;
+    savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+    try {
+      fs.rmSync(accountFile(), { force: true });
+      if (name) {
+        const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
+        fs.rmSync(file, { force: true });
+      }
+    } catch {
+      // Nothing else to clean up.
+    }
     accountStore.save({ selected: '' });
-    await refreshAccount();
+    account = { signedIn: false, name: null, source: null, skin: null };
     return currentState();
   });
 
@@ -316,6 +535,8 @@ if (!app.requestSingleInstanceLock()) {
     setupUpdater();
     await Promise.all([refreshMinecraft(), refreshAccount()]);
     createWindow();
+    // A remembered account comes back silently, so a launch needs no code.
+    resumeAccount().catch(() => {});
   });
 
   app.on('window-all-closed', () => app.quit());

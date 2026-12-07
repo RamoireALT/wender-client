@@ -30,27 +30,24 @@ Installed launchers see the new version on their next check.
 > Push a tag **only after** `package.json` says that version, or the installed app will think it
 > already is that version and skip the update.
 
-## The repository is private — that needs a token
+## Why the repository must be public
 
-GitHub only lets an app read releases from a private repository with a token, and a token
-compiled into the installer would be extractable from it. So the token is not in the app:
+The launcher reads `latest.yml` from this repository's releases **on every player's PC**, with no
+token at all — that is the only way auto-update works for people who just install the `.exe`.
+GitHub does not serve releases from a **private** repository without a token, so a private repo
+means every install fails its update check with "the update repository is not public".
 
-- electron-updater reads the feed as private and takes the token from the **`GH_TOKEN`**
-  (or `GITHUB_TOKEN`) **environment variable** on the machine running the launcher.
-- The easiest way to set it for an installed launcher: add it to your Windows user environment
-  (`setx GH_TOKEN <token>` in a terminal, then sign out and back in), or start the launcher from a
-  shortcut that sets it.
-- The token only needs **read** access to this repository (a fine-grained token with
-  *Contents: Read* on `RamoireALT/wender-client`).
+Making this repository public is the whole fix: nothing in the code changes.
 
-Without a token the launcher still runs normally — the update bar just reports that the
-repository is private and needs `GH_TOKEN`.
+A token is **not** an option here: a token inside the installer can be extracted and used by
+anyone, and asking players to set `GH_TOKEN` on their own PC defeats the point of a public client.
+(For your own testing on a private repo, a read-only token in your `GH_TOKEN` environment variable
+does work — that is exactly the 404/"not public" error you saw before.)
 
-## Making it update with no token
+## What happens on a public repo
 
-If you make the repository **public**, nothing else has to change: releases are then readable
-without a token and every install updates on its own. (A separate public repository that only
-holds the release files would work too.)
+- The launcher checks on start and every three hours, downloads quietly, installs on close.
+- No token, no sign-in, nothing to configure on a player's PC.
 
 ## Without releases at all
 

@@ -8,9 +8,18 @@ contextBridge.exposeInMainWorld('wender', {
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   launch: () => ipcRenderer.invoke('game:launch'),
   recheck: () => ipcRenderer.invoke('game:recheck'),
+  // the account: signed in to the launcher, never read off the computer
   refreshAccount: () => ipcRenderer.invoke('account:refresh'),
-  selectAccount: (name) => ipcRenderer.invoke('account:select', name),
-  autoAccount: () => ipcRenderer.invoke('account:auto'),
+  signIn: () => ipcRenderer.invoke('account:signin'),
+  cancelSignIn: () => ipcRenderer.invoke('account:cancel'),
+  signOut: () => ipcRenderer.invoke('account:signout'),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-signin', url),
+  // something the main process decided to tell the window (account, sign-in, state)
+  onPatch: (callback) => {
+    const listener = (_event, patch) => callback(patch);
+    ipcRenderer.on('app:patch', listener);
+    return () => ipcRenderer.removeListener('app:patch', listener);
+  },
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   // update progress pushed from the main process

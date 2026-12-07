@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { execFile } = require('child_process');
 
 // ---------------------------------------------------------------------------
 // Player skins, from Mojang's public profile endpoints (no sign-in needed).
@@ -167,282 +166,246 @@ async function fetchSkin(cacheDir, name) {
 }
 
 // ---------------------------------------------------------------------------
-// Who this PC is signed in with.
+// Signing in the way Minecraft itself does: Microsoft -> Xbox Live -> XSTS,
+// then the player's own Xbox profile for the gamertag and their skin.
 //
-// Which Minecraft account is active cannot be read off the disk: the Store's
-// token cache is encrypted and Minecraft's own profile files are locked while
-// it runs. What Windows does keep in the clear is the list of Microsoft
-// accounts added to this PC (Settings > Accounts > Email & accounts) — the same
-// list the Store and Xbox app sign in through. Each of those addresses is tried
-// as a gamertag (most people use the same name in both places) and the rest of
-// the account's email as the seed for a default avatar, so the launcher opens
-// already showing who is signed in. Read-only; nothing is written or sent.
+// The account is chosen by the person, in Microsoft's own sign-in page, with a
+// code (the "device code" flow). The launcher never sees the password, reads
+// nothing off the computer, and only ever shows the in-game name.
 // ---------------------------------------------------------------------------
 
-/** Xbox gamertags are 1-15 characters of letters, digits and spaces. */
-const GAMERTAG_RE = /^[A-Za-z0-9_ ]{1,15}$/;
-const LOOKUP_TIMEOUT = 6000;
-const PROFILE_HOST_MC = 'https://api.minecraftservices.com';
-const NEWLINE = String.fromCharCode(10);
-const IDENTITY_KEY = 'HKCU:\\Software\\Microsoft\\IdentityCRL\\UserExtendedProperties';
-const IDENTITY_SCRIPT = [
-  "$ErrorActionPreference = 'SilentlyContinue'",
-  `$key = '${IDENTITY_KEY}'`,
-  'if (-not (Test-Path $key)) { "[]"; exit }',
-  '$rows = @()',
-  'foreach ($k in Get-ChildItem $key) {',
-  '  $p = Get-ItemProperty $k.PSPath',
-  '  $rows += [pscustomobject]@{',
-  '    email = [string]$k.PSChildName',
-  '    puid = [string]$p.puid',
-  '    cid = [string]$p.cid',
-  '  }',
-  '}',
-  'ConvertTo-Json -Compress -InputObject @($rows)',
-].join('\n');
-const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]{1,64}\.[A-Za-z]{2,}$/;
+const MSA_DEVICE_URL = 'https://login.live.com/oauth20_connect.srf';
+// Xbox Live's own public client id: the one every Minecraft launcher signs in with.
+const XBOX_CLIENT_ID = '00000000402B5328';
+const XBOX_SCOPE = 'XboxLive.signin offline_access';
+const XBOX_TOKEN_URL = 'https://login.live.com/oauth20_token.srf';
+const XBL_URL = 'https://user.auth.xboxlive.com/user/authenticate';
+const XSTS_URL = 'https://xsts.auth.xboxlive.com/xsts/authorize';
+const PEOPLE_URL = 'https://profile.xboxlive.com/users/me/profile/settings';
+const LOOKUP_TIMEOUT = 9000;
 
-/**
- * The Microsoft accounts added to this PC, most recently used first.
- * Resolves [{ email, puid, cid }].
- */
-async function windowsIdentities() {
-  if (process.platform !== 'win32') return [];
-  const rows = (await runPowerShell(IDENTITY_SCRIPT)) || [];
-  return rows
-    .filter((row) => row && typeof row === 'object')
-    .map((row) => ({
-      email: String(row.email || '').trim(),
-      puid: String(row.puid || '').trim(),
-      cid: String(row.cid || '').trim(),
-    }))
-    .filter((row) => EMAIL_RE.test(row.email));
-}
-
-/** The part of an email address before the @, as a gamertag candidate. */
-function nameFromEmail(email) {
-  const local = String(email || '').split('@')[0];
-  return toGamertag(local.replace(/[._-]+/g, ' '));
-}
-
-/** A stable number from a string, for picking colours and avatars. */
-function hashString(value) {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-// One PowerShell run, because starting it is the slow part (~1 s).
-const WHO_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
-  '$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {',
-  "  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and",
-  "  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
-  'function Await($op, $type) { $asTask.MakeGenericMethod($type).Invoke($null, @($op)).Result }',
-  '$users = @()',
-  'try {',
-  '  [void][Windows.System.User, Windows.System, ContentType = WindowsRuntime]',
-  '  $users = @(Await ([Windows.System.User]::FindAllAsync([Windows.System.UserType]::LocalUser)) ([System.Collections.Generic.IReadOnlyList[Windows.System.User]]))',
-  '} catch {',
-  '  try { $users = @([Windows.System.User]::GetDefault()) } catch { $users = @() }',
-  '}',
-  '$found = @()',
-  'foreach ($u in $users) {',
-  '  if (-not $u) { continue }',
-  '  try {',
-  "    $display = Await ($u.GetPropertyAsync('DisplayName')) ([object])",
-  "    $account = Await ($u.GetPropertyAsync('AccountName')) ([object])",
-  "    $found += [pscustomobject]@{ display = [string]$display; account = [string]$account }",
-  '  } catch { }',
-  '}',
-  'if ($found.Count -eq 0) {',
-  '  $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name',
-  "  $found += [pscustomobject]@{ display = ''; account = [string]$who }",
-  '}',
-  'ConvertTo-Json -Compress -InputObject @($found)',
-].join('\n');
-
-function runPowerShell(script) {
+/** POST a form body and get JSON back (never throws). */
+function postForm(url, body, headers = {}) {
   return new Promise((resolve) => {
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { timeout: 15000, windowsHide: true },
-      (error, stdout) => {
-        const text = String(stdout || '').trim();
-        if (error || !text) {
-          resolve(null);
-          return;
-        }
-        const parsed = parseJson(Buffer.from(text.split(/\r?\n/).pop(), 'utf8'));
-        resolve(Array.isArray(parsed) ? parsed : parsed ? [parsed] : null);
+    let target;
+    try {
+      target = new URL(url);
+    } catch {
+      resolve({ ok: false, reason: 'bad-url' });
+      return;
+    }
+    const payload = Buffer.from(body, 'utf8');
+    const req = https.request(
+      {
+        hostname: target.hostname,
+        path: target.pathname + target.search,
+        method: 'POST',
+        timeout: LOOKUP_TIMEOUT,
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Length': payload.length,
+          'User-Agent': 'WenderClientLauncher/0.1',
+          Accept: 'application/json',
+          ...headers,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > MAX_JSON_BYTES) {
+            req.destroy();
+            resolve({ ok: false, reason: 'too-large' });
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          const data = parseJson(Buffer.from(text, 'utf8'));
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data, text });
+        });
       }
     );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, reason: 'timeout' });
+    });
+    req.on('error', (error) => resolve({ ok: false, reason: error.code || 'network' }));
+    req.end(payload);
   });
 }
 
-/** The Microsoft accounts signed in to Windows, in the order Windows lists them. */
-async function windowsUsers() {
-  if (process.platform !== 'win32') return [];
-  const rows = (await runPowerShell(WHO_SCRIPT)) || [];
-  return rows
-    .filter((row) => row && typeof row === 'object')
-    .map((row) => ({
-      display: String(row.display || '').trim(),
-      account: String(row.account || '').trim(),
-    }));
+/** POST a JSON body and get JSON back (never throws). */
+function postJson(url, value, headers = {}) {
+  return postForm(url, JSON.stringify(value), { 'Content-Type': 'application/json', ...headers });
+}
+
+/** The error a Microsoft endpoint returned, in a few words. */
+function msaError(result) {
+  const data = result && result.data;
+  if (!data) return 'The sign-in page did not answer. Check your connection and try again.';
+  const code = String(data.error || '');
+  if (code === 'authorization_pending') return 'Waiting for the code to be entered…';
+  if (code === 'slow_down') return 'Waiting for the code to be entered…';
+  if (code === 'expired_token' || code === 'code_expired') return 'The code expired. Start again to get a new one.';
+  if (code === 'authorization_declined' || code === 'access_denied') return 'The sign-in was cancelled.';
+  return String(data.error_description || data.message || code || 'Sign-in failed.').split('\r')[0].slice(0, 160);
 }
 
 /**
- * A Windows display name as a Minecraft gamertag: spaces are legal inside a
- * gamertag but not at its edges.
+ * Step 1: a code to enter on Microsoft's page. Resolves
+ * { ok, deviceCode, userCode, url, expiresIn, interval }.
  */
-function toGamertag(value) {
-  const name = String(value || '').trim().replace(/\s+/g, ' ');
-  if (!name || !GAMERTAG_RE.test(name)) return null;
-  return name;
-}
-
-/**
- * Minecraft's public profile for a name: whether it exists, and the skin if it
- * has one (a Java account does; a Bedrock account's skin lives with Xbox).
- * Resolves { found, name, skinUrl }.
- */
-async function bedrockProfile(name) {
-  const lookup = await getBuffer(
-    `${PROFILE_HOST_MC}/minecraft/profile/lookup/name/${encodeURIComponent(name)}`,
-    { timeout: LOOKUP_TIMEOUT, headers: { Accept: 'application/json' } }
-  );
-  if (!lookup.ok) return { found: false, reason: lookup.reason };
-
-  const profile = parseJson(lookup.body);
-  const id = String(profile?.id || '');
-  if (!UUID_RE.test(id)) return { found: false, reason: 'no-profile' };
-
-  const session = await getBuffer(`${SESSION_HOST}/session/minecraft/profile/${id}`, {
-    timeout: LOOKUP_TIMEOUT,
-    headers: { Accept: 'application/json' },
-  });
-  if (!session.ok) return { found: true, name: String(profile.name || name), skinUrl: null };
-
-  const data = parseJson(session.body);
-  const property = Array.isArray(data?.properties)
-    ? data.properties.find((entry) => entry && entry.name === 'textures')
-    : null;
-  if (!property || typeof property.value !== 'string') {
-    return { found: true, name: String(profile.name || name), skinUrl: null };
+async function startSignIn() {
+  const body = new URLSearchParams({
+    client_id: XBOX_CLIENT_ID,
+    scope: XBOX_SCOPE,
+    response_type: 'device_code',
+  }).toString();
+  const result = await postForm(MSA_DEVICE_URL, body);
+  const data = result.data;
+  if (!result.ok || !data || !data.device_code) {
+    return { ok: false, message: msaError(result) };
   }
-
-  let decoded = null;
-  try {
-    decoded = JSON.parse(Buffer.from(property.value, 'base64').toString('utf8'));
-  } catch {
-    decoded = null;
-  }
-
-  const raw = decoded?.textures?.SKIN?.url;
-  let skinUrl = null;
-  if (typeof raw === 'string') {
-    try {
-      const url = new URL(raw.replace(/^http:\/\//i, 'https://'));
-      if (url.hostname === TEXTURE_HOST) skinUrl = url.toString();
-    } catch {
-      skinUrl = null;
-    }
-  }
-
-  return { found: true, name: String(profile.name || name), skinUrl };
-}
-
-/** One skin PNG per gamertag on disk, so it still shows with no connection. */
-async function skinForName(cacheDir, name, profile) {
-  const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'player';
-  const file = path.join(cacheDir, `skin-${slug}.png`);
-  const cachedPng = () => {
-    try {
-      return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
-    } catch {
-      return null;
-    }
-  };
-
-  if (profile && profile.skinUrl) {
-    const downloaded = await getBuffer(profile.skinUrl, { timeout: LOOKUP_TIMEOUT });
-    if (downloaded.ok) {
-      try {
-        fs.mkdirSync(cacheDir, { recursive: true });
-        fs.writeFileSync(file, downloaded.body);
-      } catch {
-        // A cache miss is not worth failing the lookup over.
-      }
-      return { png: `data:image/png;base64,${downloaded.body.toString('base64')}`, cached: false };
-    }
-  }
-
-  const png = cachedPng();
-  return png ? { png, cached: true } : { png: null, reason: 'no-skin' };
-}
-
-/**
- * The account this PC is signed in with, resolved to a Minecraft profile.
- * Resolves { signedIn, name, source, skin, others, reason }.
- */
-async function detectAccount(cacheDir) {
-  if (process.platform !== 'win32') {
-    return { signedIn: false, name: null, source: null, skin: null, others: [], reason: 'not-windows' };
-  }
-
-  const identities = await windowsIdentities();
-  if (identities.length === 0) {
-    return { signedIn: false, name: null, source: null, skin: null, others: [], reason: 'no-account' };
-  }
-
-  // Try each signed-in address's name as a gamertag, most recent first.
-  const tried = [];
-  let match = null;
-  for (const identity of identities.slice(0, 4)) {
-    const candidate = nameFromEmail(identity.email);
-    if (!candidate || tried.includes(candidate.toLowerCase())) continue;
-    tried.push(candidate.toLowerCase());
-    const profile = await bedrockProfile(candidate);
-    if (profile.found) {
-      match = { name: profile.name || candidate, profile, identity };
-      break;
-    }
-  }
-
-  const others = identities
-    .map((identity) => identity.email)
-    .filter((email) => !match || email !== match.identity.email)
-    .slice(0, 3);
-
-  const base = {
-    signedIn: true,
-    source: 'windows',
-    email: identities[0].email,
-    avatarSeed: String(hashString(identities[0].email)),
-    others,
-  };
-
-  if (!match) {
-    // The address is not a gamertag: the account is still known, so show it
-    // with an avatar made from the address and say the skin is elsewhere.
-    const shown = nameFromEmail(identities[0].email) || identities[0].email;
-    return { ...base, name: shown, skin: { png: null, reason: 'no-skin' }, reason: 'gamertag-unknown' };
-  }
-
-  const skin = await skinForName(cacheDir, match.name, match.profile);
   return {
-    ...base,
-    name: match.name,
-    email: match.identity.email,
-    avatarSeed: String(hashString(match.identity.email)),
-    skin,
+    ok: true,
+    deviceCode: String(data.device_code),
+    userCode: String(data.user_code || ''),
+    url: String(data.verification_uri || 'https://www.microsoft.com/link'),
+    expiresIn: Number(data.expires_in) || 900,
+    interval: Number(data.interval) || 5,
   };
+}
+
+/**
+ * Step 2, once: ask whether the code has been entered. Resolves
+ * { pending } | { ok: true, refreshToken } | { ok: false, message }.
+ */
+async function pollSignIn(deviceCode) {
+  const body = new URLSearchParams({
+    client_id: XBOX_CLIENT_ID,
+    grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    device_code: deviceCode,
+  }).toString();
+  const result = await postForm(XBOX_TOKEN_URL, body);
+  const data = result.data || {};
+  const error = String(data.error || '');
+  if (error === 'authorization_pending' || error === 'slow_down') return { pending: true };
+  if (!result.ok || !data.refresh_token) return { ok: false, message: msaError(result) };
+  return { ok: true, refreshToken: String(data.refresh_token) };
+}
+
+/**
+ * A refresh token -> Xbox Live user token -> XSTS token.
+ * Resolves { ok, refreshToken, userHash, xsts } or { ok: false, reason }.
+ */
+async function xstsFor(refreshToken) {
+  const oauthBody = new URLSearchParams({
+    client_id: XBOX_CLIENT_ID,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    scope: XBOX_SCOPE,
+  }).toString();
+  const oauth = await postForm(XBOX_TOKEN_URL, oauthBody);
+  if (!oauth.ok || !oauth.data || !oauth.data.access_token) {
+    return { ok: false, reason: 'sign-in-expired' };
+  }
+  const accessToken = String(oauth.data.access_token);
+  const nextRefresh = oauth.data.refresh_token ? String(oauth.data.refresh_token) : refreshToken;
+
+  const user = await postJson(XBL_URL, {
+    Properties: {
+      AuthMethod: 'RPS',
+      SiteName: 'user.auth.xboxlive.com',
+      RpsTicket: `d=${accessToken}`,
+    },
+    RelyingParty: 'http://auth.xboxlive.com',
+    TokenType: 'JWT',
+  });
+  const userToken = user.data && user.data.Token ? String(user.data.Token) : null;
+  if (!userToken) return { ok: false, reason: 'xbox-rejected' };
+
+  const xsts = await postJson(XSTS_URL, {
+    Properties: { SandboxId: 'RETAIL', UserTokens: [userToken] },
+    RelyingParty: 'http://xboxlive.com',
+    TokenType: 'JWT',
+  });
+  if (!xsts.ok || !xsts.data || !xsts.data.Token) {
+    // 2148916233: no Xbox profile yet, 2148916238: a child account, 2148916235: region
+    const xerr = String((xsts.data && xsts.data.XErr) || '');
+    return {
+      ok: false,
+      reason: xerr === '2148916233' ? 'no-xbox-profile' : 'xbox-rejected',
+      xerr,
+    };
+  }
+  const claims = (xsts.data.DisplayClaims && xsts.data.DisplayClaims.xui) || [];
+  const userHash = claims[0] && claims[0].uhs ? String(claims[0].uhs) : null;
+  if (!userHash) return { ok: false, reason: 'xbox-rejected' };
+  return { ok: true, refreshToken: nextRefresh, userHash, xsts: String(xsts.data.Token) };
+}
+
+/**
+ * The Xbox profile of a signed-in player: their gamertag (the in-game name) and
+ * the XUID, which is also the id of the skin they play with.
+ */
+async function xboxProfile(userHash, xsts) {
+  const url =
+    `${PEOPLE_URL}?settings=Gamertag,ModernGamertag,UniqueModernGamertag&lang=en-US`;
+  const headers = {
+    Authorization: `XBL3.0 x=${userHash};${xsts}`,
+    'x-xbl-contract-version': '2',
+    Accept: 'application/json',
+  };
+  const result = await new Promise((resolve) => {
+    const req = https.get(url, { headers: { ...headers, 'User-Agent': 'WenderClientLauncher/0.1' }, timeout: LOOKUP_TIMEOUT }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const data = parseJson(Buffer.concat(chunks));
+        resolve({ ok: res.statusCode === 200, data });
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false });
+    });
+    req.on('error', () => resolve({ ok: false }));
+  });
+  if (!result.ok || !result.data) return { gamertag: null, xuid: null };
+
+  const settings = result.data?.profileUsers?.[0]?.settings || [];
+  const value = (name) => {
+    const hit = settings.find((entry) => entry && entry.id === name);
+    return hit && hit.value ? String(hit.value) : null;
+  };
+  const xuid = result.data?.profileUsers?.[0]?.id ? String(result.data.profileUsers[0].id) : null;
+  return {
+    gamertag: value('Gamertag') || value('ModernGamertag') || value('UniqueModernGamertag'),
+    xuid,
+  };
+}
+
+/** The skin a Bedrock player uses, by their XUID. */
+async function bedrockSkin(xuid) {
+  if (!xuid) return { png: null, reason: 'no-xuid' };
+  // Community skin services, tried in order.
+  const endpoints = [
+    `https://api.codetools.repl.co/xuid/${encodeURIComponent(xuid)}`,
+    `https://mcprofile.io/api/v1/bedrock/xuid/${encodeURIComponent(xuid)}`,
+  ];
+  for (const endpoint of endpoints) {
+    const result = await getBuffer(endpoint, { timeout: LOOKUP_TIMEOUT, headers: { Accept: 'application/json' } });
+    if (!result.ok) continue;
+    const data = parseJson(result.body);
+    const raw = data && (data.skin_url || data.skinUrl || data.skins?.skin_url);
+    if (typeof raw !== 'string' || !/^https?:\/\//i.test(raw)) continue;
+    const png = await getBuffer(raw.replace(/^http:\/\//i, 'https://'), { timeout: LOOKUP_TIMEOUT });
+    if (png.ok) return { png: `data:image/png;base64,${png.body.toString('base64')}`, cached: false };
+  }
+  return { png: null, reason: 'no-skin' };
 }
 
 // ---------------------------------------------------------------------------
@@ -490,13 +453,12 @@ function createAccountStore(userDataDir) {
 }
 
 module.exports = {
-  detectAccount,
+  startSignIn,
+  pollSignIn,
+  xstsFor,
+  xboxProfile,
+  bedrockSkin,
   fetchSkin,
   createAccountStore,
   isValidName,
-  bedrockProfile,
-  skinForName,
-  windowsIdentities,
-  nameFromEmail,
-  hashString,
 };

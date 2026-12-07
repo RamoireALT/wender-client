@@ -94,7 +94,6 @@
         <div id="skinSpin" class="skin-spin" aria-hidden="true">
           <canvas id="skinCanvas" width="360" height="440" aria-label="Your Minecraft skin"></canvas>
         </div>
-        <img id="skinHead" class="skin-head" alt="Player head" width="8" height="8" hidden />
         <div id="skinSkeleton" class="skin-skeleton" aria-hidden="true"></div>
         <p id="skinEmpty" class="skin-empty">No account found yet</p>
       </div>
@@ -104,15 +103,30 @@
           <span id="accountName" class="account-name">Not signed in</span>
           <span id="accountSource" class="account-source"></span>
         </div>
-        <p id="accountHint" class="account-hint">Sign in to the Microsoft Store or Xbox app and the launcher will pick the account up.</p>
+        <p id="accountHint" class="account-hint">Sign in with the Microsoft account you play Minecraft with.</p>
 
-        <div id="accountHistory" class="account-history"></div>
+        <button id="accountSignIn" class="signin-btn" type="button">Sign in with Microsoft</button>
 
-        <form id="accountForm" class="account-form" autocomplete="off">
-          <input id="accountInput" type="text" placeholder="Gamertag" maxlength="16" spellcheck="false" aria-label="Gamertag" />
-          <button class="ghost" type="submit">Use</button>
-        </form>
-        <button id="accountAuto" class="link auto-link" type="button">Use the signed-in account</button>
+        <div id="signInPanel" class="signin-panel" hidden>
+          <p class="signin-lead">Open Microsoft's page and enter this code:</p>
+          <div class="signin-code">
+            <span id="signInCode" class="signin-code-text">----</span>
+            <button id="signInCopy" class="icon-btn" type="button" title="Copy the code" aria-label="Copy the code">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+          <p class="signin-note">Waiting for you to finish on Microsoft's page…</p>
+          <div class="signin-actions">
+            <button id="signInOpen" class="ghost small" type="button">Open the page</button>
+            <button id="signInCancel" class="link inline" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <p id="signInError" class="signin-error" hidden></p>
+        <button id="accountSignOut" class="link inline signout" type="button" hidden>Sign out</button>
       </div>
     </aside>
   </main>

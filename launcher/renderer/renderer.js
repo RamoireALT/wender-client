@@ -16,17 +16,19 @@ const els = {
   stage: $('skinStage'),
   canvas: $('skinCanvas'),
   spin: $('skinSpin'),
-  head: $('skinHead'),
   skeleton: $('skinSkeleton'),
   empty: $('skinEmpty'),
   name: $('accountName'),
   source: $('accountSource'),
   hint: $('accountHint'),
-  history: $('accountHistory'),
-  form: $('accountForm'),
-  input: $('accountInput'),
-  auto: $('accountAuto'),
-  refresh: $('accountRefresh'),
+  signIn: $('accountSignIn'),
+  signOut: $('accountSignOut'),
+  panel: $('signInPanel'),
+  code: $('signInCode'),
+  copy: $('signInCopy'),
+  open: $('signInOpen'),
+  cancel: $('signInCancel'),
+  error: $('signInError'),
   // updates
   updateBar: $('updateBar'),
   updateMessage: $('updateMessage'),
@@ -88,67 +90,12 @@ function setStage(name) {
   els.stage.dataset.state = name; // empty | loading | ready
   els.skeleton.hidden = name !== 'loading';
   els.empty.hidden = name !== 'empty';
-  els.head.hidden = true;
   if (name === 'ready') {
     view.start();
   } else {
     view.stop();
     if (name === 'empty') view.clear();
   }
-}
-
-/* ---------------------------------------------------------------- avatars */
-
-/** The name part of an email address, as a gamertag to try. */
-function nameFromEmail(email) {
-  const local = String(email || '').split('@')[0].replace(/[._-]+/g, ' ').trim().replace(/\s+/g, ' ');
-  return /^[A-Za-z0-9_ ]{1,15}$/.test(local) ? local : '';
-}
-
-
-/**
- * A player head drawn from a colour pair, for an account whose skin the
- * launcher cannot read (a Bedrock account keeps its skin with Xbox). It is a
- * whole 8x8 Minecraft head, so it reads as one at 96 px.
- */
-function headPng(seed) {
-  const n = Number(seed) || 0;
-  const size = 8;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const hue = n % 360;
-  const shade = (lightness) => `hsl(${hue} 55% ${lightness}%)`;
-
-  ctx.fillStyle = shade(62); // skin
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.fillStyle = shade(32); // hair
-  ctx.fillRect(0, 0, size, 2);
-  ctx.fillRect(0, 2, 1, 2);
-  ctx.fillRect(size - 1, 2, 1, 2);
-
-  ctx.fillStyle = shade(22); // eyes
-  ctx.fillRect(1, 3, 2, 2);
-  ctx.fillRect(5, 3, 2, 2);
-
-  ctx.fillStyle = shade(46); // mouth
-  ctx.fillRect(3, 6, 2, 1);
-
-  return canvas.toDataURL('image/png');
-}
-
-/** A flat face of the skin, so there is always something to look at. */
-function showHead(png) {
-  // The head replaces the canvas in the stage rather than sitting inside the
-  // 3D layer, whose stylesheet only shows it for a rendered skin.
-  els.head.src = png;
-  els.head.hidden = false;
-  els.spin.hidden = true;
-  els.stage.dataset.state = 'ready';
 }
 
 function loadSkin(png) {
@@ -160,7 +107,6 @@ function loadSkin(png) {
   const img = new Image();
   img.onload = () => {
     if (request !== skinRequest) return;
-    els.head.hidden = true;
     els.spin.hidden = false;
     view.setSkin(img);
     setStage('ready');
@@ -169,88 +115,85 @@ function loadSkin(png) {
   };
   img.onerror = () => {
     if (request !== skinRequest) return;
-    setStage('ready');
-    showHead(png);
+    setStage('empty');
+    els.empty.textContent = 'That skin could not be read';
   };
   img.src = png;
 }
 
 function renderAccount() {
   const account = state.account || {};
-  const history = (state.accounts && state.accounts.history) || [];
-  const selected = state.accounts && state.accounts.selected;
+  const signIn = state.signIn || {};
+  // An error belongs to the attempt that failed; a new one clears it.
+  if (signIn.active || signIn.done) signIn.error = null;
 
-  if (account.signedIn && account.name) {
+  if (account.signedIn && account.name && !signIn.active) {
     els.name.textContent = account.name;
-    els.source.textContent = account.source === 'manual' ? 'picked' : account.source === 'xbox' ? 'Xbox' : 'this PC';
-    els.source.className = 'account-source' + (account.source === 'manual' ? '' : ' live');
+    els.source.textContent = 'Xbox';
+    els.source.className = 'account-source live';
     els.name.classList.remove('muted');
-
-    if (account.skin && account.skin.png) {
-      els.hint.textContent = account.skin.cached
-        ? 'Skin from the last time the launcher was online.'
-        : 'Skin from your Minecraft profile.';
-    } else if (account.reason === 'gamertag-unknown') {
-      els.hint.textContent = account.email
-        ? `Signed in as ${account.email} on this PC. Its Minecraft skin lives with Xbox, so this is a stand-in — type the gamertag below to show the real one.`
-        : 'This account has no Minecraft skin on its profile yet.';
-    } else {
-      els.hint.textContent = 'No skin uploaded on your profile yet — the launcher shows one once you upload it.';
-    }
+    els.hint.textContent = account.skin && account.skin.png
+      ? 'Signed in to the launcher. Your skin is the one you play with.'
+      : 'Signed in to the launcher. Your skin shows the next time you sign in with a connection.';
+    els.signOut.hidden = false;
+  } else if (signIn.active) {
+    els.name.textContent = account.signedIn && account.name ? account.name : 'Not signed in';
+    els.source.textContent = '';
+    els.source.className = 'account-source';
+    els.name.classList.add('muted');
+    els.hint.textContent = 'Finish the sign-in on Microsoft\'s page.';
+    els.signOut.hidden = true;
   } else {
     els.name.textContent = 'Not signed in';
     els.source.textContent = '';
     els.source.className = 'account-source';
-    els.hint.textContent =
-      'Sign in to the Microsoft Store or Xbox app and the launcher picks the account up. You can also type a gamertag below.';
+    els.hint.textContent = 'Sign in with the Microsoft account you play Minecraft with.';
     els.name.classList.add('muted');
+    els.signOut.hidden = true;
   }
 
-  // Chips: the other accounts signed in to this PC, then names used before.
-  els.history.replaceChildren();
-  const addChip = (label, title, onClick) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'chip';
-    chip.textContent = label;
-    chip.title = title;
-    chip.addEventListener('click', onClick);
-    els.history.appendChild(chip);
-  };
-
-  const onThisPc = Array.isArray(account.others) ? account.others : [];
-  for (const email of onThisPc) {
-    if (account.email && email === account.email) continue;
-    const suggested = nameFromEmail(email);
-    addChip(
-      suggested || email,
-      suggested ? `${email} — try its name as a gamertag` : email,
-      () => pickAccount(suggested || email)
-    );
+  // Signing in is only offered when there is no account (a signed-in player
+  // signs out first), and only while no sign-in is already running.
+  els.signIn.hidden = Boolean(signIn.active) || Boolean(account.signedIn && account.name);
+  els.panel.hidden = !signIn.active;
+  els.error.hidden = !signIn.error;
+  els.error.textContent = signIn.error || '';
+  if (signIn.active) {
+    els.code.textContent = signIn.code || '----';
   }
-  for (const entry of history) {
-    if (entry === account.name) continue;
-    if (onThisPc.some((email) => nameFromEmail(email) === entry)) continue;
-    addChip(entry, `Show ${entry}`, () => pickAccount(entry));
-  }
-  els.auto.hidden = !selected;
 
   if (account.skin && account.skin.png) {
     loadSkin(account.skin.png);
   } else {
-    // no skin to read: show a head made from the account instead of nothing
-    const seed = account.avatarSeed || account.name || 'player';
-    const png = headPng(seed);
-    if (png) showHead(png);
-    else setStage('empty');
+    setStage('empty');
+    els.empty.textContent = account.signedIn && account.name ? 'No skin yet' : 'Sign in to see your skin';
   }
 }
 
-async function pickAccount(name) {
-  setStage('loading');
-  state = await window.wender.selectAccount(name);
-  renderAccount();
-  renderStatus(state);
+async function startSignIn() {
+  if (els.signIn.disabled) return;
+  els.signIn.disabled = true;
+  els.error.hidden = true;
+  els.signIn.textContent = 'Starting…';
+  try {
+    const result = await window.wender.signIn();
+    if (result && result.state) state = result.state;
+    if (!result || !result.ok) {
+      state = {
+        ...state,
+        signIn: { active: false, error: (result && result.message) || 'Could not start the sign-in. Try again.' },
+      };
+    } else {
+      state = { ...state, signIn: result.signIn || { active: true, code: result.code, url: result.url } };
+    }
+    renderAccount();
+  } catch {
+    state = { ...state, signIn: { active: false, error: 'Could not start the sign-in. Try again.' } };
+    renderAccount();
+  } finally {
+    els.signIn.textContent = 'Sign in with Microsoft';
+    els.signIn.disabled = false;
+  }
 }
 
 /* ----------------------------------------------------------------- updates */
@@ -298,6 +241,21 @@ els.updateBtn.addEventListener('click', async () => {
 
 window.wender.onUpdate(renderUpdate);
 
+// Sign-in progress, and a finished sign-in, arrive as patches from the main process.
+window.wender.onPatch((patch) => {
+  if (!patch) return;
+  if (patch.state) {
+    state = patch.state;
+    renderStatus(state);
+    renderAccount();
+    return;
+  }
+  if (patch.signIn) {
+    state = { ...state, signIn: patch.signIn };
+    renderAccount();
+  }
+});
+
 /* ------------------------------------------------------------------- wire */
 
 async function init() {
@@ -323,30 +281,35 @@ els.recheck.addEventListener('click', async () => {
   }
 });
 
-els.refresh.addEventListener('click', async () => {
-  els.refresh.classList.add('spinning');
-  setStage('loading');
+els.signIn.addEventListener('click', startSignIn);
+
+els.cancel.addEventListener('click', async () => {
+  state = { ...state, signIn: { active: false } };
+  renderAccount();
+  await window.wender.cancelSignIn();
+});
+
+els.open.addEventListener('click', () => {
+  const url = (state.signIn && state.signIn.url) || 'https://www.microsoft.com/link';
+  window.wender.openExternal(url);
+});
+
+els.copy.addEventListener('click', async () => {
+  const code = (state.signIn && state.signIn.code) || '';
+  if (!code) return;
   try {
-    state = await window.wender.refreshAccount();
-    renderAccount();
-  } finally {
-    setTimeout(() => els.refresh.classList.remove('spinning'), 500);
+    await navigator.clipboard.writeText(code);
+    els.copy.classList.add('copied');
+    setTimeout(() => els.copy.classList.remove('copied'), 1200);
+  } catch {
+    // The code is on screen anyway.
   }
 });
 
-els.form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const name = els.input.value.trim();
-  if (!name) return;
-  els.input.value = '';
-  await pickAccount(name);
-});
-
-els.auto.addEventListener('click', async () => {
-  setStage('loading');
-  state = await window.wender.autoAccount();
+els.signOut.addEventListener('click', async () => {
+  setStage('empty');
+  state = { ...(await window.wender.signOut()), signIn: { active: false } };
   renderAccount();
-  renderStatus(state);
 });
 
 async function persist() {

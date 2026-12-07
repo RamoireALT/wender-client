@@ -32,6 +32,8 @@ jobs:
       # electron-builder publishes to GitHub Releases with this token. It is
       # only in the build machine's environment, never inside the app.
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Windows builds the installer without asking for a certificate.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
 

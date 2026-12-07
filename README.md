@@ -13,8 +13,8 @@ A Minecraft Bedrock (Windows) PvP client with its own launcher. It does **not** 
 
 - Detects whether Minecraft Bedrock for Windows is installed
 - Launches the game, straight into it (16:9 window, launch on the left)
-- Shows the account in use on the right, picked up automatically: every Microsoft account added to this PC (Settings > Accounts > Email & accounts) is tried as a gamertag, and the one that matches is shown with its skin, rendered as a slowly turning 3D model (drag it to spin). A Bedrock account keeps its skin with Xbox, so until you type the gamertag it shows a stand-in head made from the account
-- Lets you switch to another account on this PC with one click, or type a gamertag in
+- Signs in with Microsoft the way Minecraft does, so the account is the player's own: the launcher shows a short code, you enter it on Microsoft's page, and it gets the gamertag and skin from Xbox Live. It never asks for a password, never reads accounts off the computer, and only ever shows the in-game name. The account is remembered (a refresh token in the app's own folder), so a later launch needs no code
+- Shows the player's skin as a slowly turning 3D model (drag it to spin)
 - Copies the packs from `addon/` into Minecraft's development pack folders before launching
 - Remembers your settings
 
