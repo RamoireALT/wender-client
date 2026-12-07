@@ -8,4 +8,7 @@ contextBridge.exposeInMainWorld('wender', {
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   launch: () => ipcRenderer.invoke('game:launch'),
   recheck: () => ipcRenderer.invoke('game:recheck'),
+  refreshAccount: () => ipcRenderer.invoke('account:refresh'),
+  selectAccount: (name) => ipcRenderer.invoke('account:select', name),
+  autoAccount: () => ipcRenderer.invoke('account:auto'),
 });

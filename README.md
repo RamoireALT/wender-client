@@ -12,7 +12,9 @@ A Minecraft Bedrock (Windows) PvP client with its own launcher. It does **not** 
 ## What the launcher does now
 
 - Detects whether Minecraft Bedrock for Windows is installed
-- Launches the game, optionally straight into a server (`address` + `port`)
+- Launches the game, straight into it (16:9 window, launch on the left)
+- Shows the account in use on the right: the Xbox gamertag the Microsoft Store / Xbox app is signed in with, and the player's skin, rendered as a slowly turning 3D model (drag it to spin)
+- Lets you switch to another gamertag from a short history, or type one in
 - Copies the packs from `addon/` into Minecraft's development pack folders before launching
 - Remembers your settings
 
@@ -43,5 +45,7 @@ Or let GitHub build it: every push to `main` that touches `launcher/` or `addon/
 ## Notes
 
 - The `.exe` is not code-signed, so Windows SmartScreen may warn on first start ("More info" then "Run anyway").
+- The account shown is whoever Windows is signed in with. The launcher only reads the display name from the account's local token cache; it never asks for or stores a password, and it starts no sign-in flow. If the gamertag cannot be read, type it in on the right.
+- The skin comes from the player's public Minecraft profile and is cached, so it still shows offline. Accounts without a profile there (Bedrock-only accounts) show a flat head tile instead.
 - Packs installed by the launcher show up in Minecraft under **My Packs**. Activate them on the world or server settings.
 - Planned next: HP nametags and effect UI (add-on), FPS and ping overlay (launcher).

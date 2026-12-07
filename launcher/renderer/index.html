@@ -2,80 +2,110 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Wender Client</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="shell">
-    <header class="brand">
-      <div class="mark" aria-hidden="true">
-        <svg viewBox="0 0 48 48" role="presentation">
-          <defs>
-            <linearGradient id="markFill" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#c084fc" />
-              <stop offset="55%" stop-color="#a06bff" />
-              <stop offset="100%" stop-color="#7c3aed" />
-            </linearGradient>
-          </defs>
-          <!-- an isometric block: the launcher is a Bedrock client -->
-          <path d="M24 4 44 15 24 26 4 15Z" fill="url(#markFill)" opacity=".95" />
-          <path d="M4 15 24 26 24 44 4 33Z" fill="#6d28d9" />
-          <path d="M44 15 44 33 24 44 24 26Z" fill="#8b5cf6" />
-        </svg>
-      </div>
-      <div class="brand-text">
-        <h1>Wender<span>Client</span></h1>
-        <p class="tagline">Bedrock PvP client for Windows. No injection, no cheats.</p>
-      </div>
-      <span class="pill" title="Bedrock Edition, Windows 10 and 11">Bedrock&nbsp;·&nbsp;Win</span>
-    </header>
+    <!-- ============ left: everything about launching ============ -->
+    <section class="pane pane-main">
+      <header class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="presentation">
+            <defs>
+              <linearGradient id="markFill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#c084fc" />
+                <stop offset="55%" stop-color="#a06bff" />
+                <stop offset="100%" stop-color="#7c3aed" />
+              </linearGradient>
+            </defs>
+            <!-- an isometric block: the launcher is a Bedrock client -->
+            <path d="M24 4 44 15 24 26 4 15Z" fill="url(#markFill)" opacity=".95" />
+            <path d="M4 15 24 26 24 44 4 33Z" fill="#6d28d9" />
+            <path d="M44 15 44 33 24 44 24 26Z" fill="#8b5cf6" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Wender<span>Client</span></h1>
+          <p class="tagline">Bedrock PvP client for Windows. No injection, no cheats.</p>
+        </div>
+        <span class="pill" title="Bedrock Edition, Windows 10 and 11">Bedrock&nbsp;·&nbsp;Win</span>
+      </header>
 
-    <section class="status" aria-live="polite">
-      <span id="statusDot" class="dot" aria-hidden="true"></span>
-      <span id="statusText">Checking for Minecraft...</span>
-      <button id="recheckBtn" class="link" type="button">Re-check</button>
-    </section>
+      <section class="status" aria-live="polite">
+        <span id="statusDot" class="dot" aria-hidden="true"></span>
+        <span id="statusText">Checking for Minecraft...</span>
+        <button id="recheckBtn" class="link" type="button">Re-check</button>
+      </section>
 
-    <section class="card">
-      <h2>Server</h2>
-      <p class="hint">Leave the address empty to just open the game.</p>
-      <div class="row">
-        <label class="grow">
-          <span>Address</span>
-          <input id="serverHost" type="text" placeholder="play.example.com" autocomplete="off" spellcheck="false" maxlength="253" />
+      <section class="card options">
+        <h2>Options</h2>
+        <label class="check">
+          <input id="installPacks" type="checkbox" />
+          <span>Install Wender add-on packs before launching</span>
         </label>
-        <label class="port">
-          <span>Port</span>
-          <input id="serverPort" type="number" min="1" max="65535" value="19132" />
+        <label class="check">
+          <input id="closeOnLaunch" type="checkbox" />
+          <span>Close the launcher after launching</span>
         </label>
+      </section>
+
+      <div class="footer">
+        <button id="launchBtn" class="launch" type="button" disabled>
+          <span class="launch-spinner" aria-hidden="true"></span>
+          <span class="launch-label">Launch Minecraft</span>
+          <span class="launch-shine" aria-hidden="true"></span>
+        </button>
+        <p id="message" class="message" aria-live="polite"></p>
+        <ul id="notes" class="notes"></ul>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Options</h2>
-      <label class="check">
-        <input id="installPacks" type="checkbox" />
-        <span>Install Wender add-on packs before launching</span>
-      </label>
-      <label class="check">
-        <input id="closeOnLaunch" type="checkbox" />
-        <span>Close the launcher after launching</span>
-      </label>
-    </section>
+    <!-- ============ right: who is signed in ============ -->
+    <aside class="pane pane-account">
+      <div class="pane-head">
+        <h2>Account</h2>
+        <button id="accountRefresh" class="icon-btn" type="button" title="Look up the account and skin again" aria-label="Refresh account">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
 
-    <div class="footer">
-      <button id="launchBtn" class="launch" type="button" disabled>
-        <span class="launch-spinner" aria-hidden="true"></span>
-        <span class="launch-label">Launch Minecraft</span>
-        <span class="launch-shine" aria-hidden="true"></span>
-      </button>
-      <p id="message" class="message" aria-live="polite"></p>
-      <ul id="notes" class="notes"></ul>
-    </div>
+      <div id="skinStage" class="skin-stage" data-state="empty">
+        <div class="skin-floor" aria-hidden="true"></div>
+        <div id="skinSpin" class="skin-spin" aria-hidden="true">
+          <canvas id="skinCanvas" width="360" height="440" aria-label="Your Minecraft skin"></canvas>
+          <div id="skinFallback" class="skin-fallback" hidden>
+            <img id="skinHead" alt="" width="64" height="64" />
+          </div>
+        </div>
+        <div id="skinSkeleton" class="skin-skeleton" aria-hidden="true"></div>
+        <p id="skinEmpty" class="skin-empty">No account found yet</p>
+      </div>
+
+      <div class="account-body">
+        <div class="account-line">
+          <span id="accountName" class="account-name">Not signed in</span>
+          <span id="accountSource" class="account-source"></span>
+        </div>
+        <p id="accountHint" class="account-hint">Sign in to the Microsoft Store or Xbox app and the launcher will pick the account up.</p>
+
+        <div id="accountHistory" class="account-history"></div>
+
+        <form id="accountForm" class="account-form" autocomplete="off">
+          <input id="accountInput" type="text" placeholder="Gamertag" maxlength="16" spellcheck="false" aria-label="Gamertag" />
+          <button class="ghost" type="submit">Use</button>
+        </form>
+        <button id="accountAuto" class="link auto-link" type="button">Use the signed-in account</button>
+      </div>
+    </aside>
   </main>
 
+  <script src="skinview.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

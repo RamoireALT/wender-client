@@ -6,17 +6,37 @@ const els = {
   dot: $('statusDot'),
   statusText: $('statusText'),
   recheck: $('recheckBtn'),
-  host: $('serverHost'),
-  port: $('serverPort'),
   installPacks: $('installPacks'),
   closeOnLaunch: $('closeOnLaunch'),
   launch: $('launchBtn'),
   launchLabel: document.querySelector('.launch-label'),
   message: $('message'),
   notes: $('notes'),
+  // account panel
+  stage: $('skinStage'),
+  canvas: $('skinCanvas'),
+  spin: $('skinSpin'),
+  fallback: $('skinFallback'),
+  head: $('skinHead'),
+  skeleton: $('skinSkeleton'),
+  empty: $('skinEmpty'),
+  name: $('accountName'),
+  source: $('accountSource'),
+  hint: $('accountHint'),
+  history: $('accountHistory'),
+  form: $('accountForm'),
+  input: $('accountInput'),
+  auto: $('accountAuto'),
+  refresh: $('accountRefresh'),
 };
 
 const IDLE_LABEL = 'Launch Minecraft';
+const view = window.WenderSkinView.create(els.canvas);
+
+let state = { account: null, accounts: { selected: null, history: [] } };
+let skinRequest = 0;
+
+/* ------------------------------------------------------------------ status */
 
 function setMessage(text, kind) {
   els.message.textContent = text || '';
@@ -32,20 +52,19 @@ function setNotes(notes) {
   }
 }
 
-// Puts the launch button into its busy state (spinner + label) or back to idle.
 function setBusy(busy, label) {
   els.launch.classList.toggle('is-busy', busy);
-  els.launchLabel.textContent = busy ? (label || 'Launching...') : IDLE_LABEL;
+  els.launchLabel.textContent = busy ? label || 'Launching...' : IDLE_LABEL;
 }
 
-function renderStatus(state) {
-  if (!state.platformSupported) {
+function renderStatus(next) {
+  if (!next.platformSupported) {
     els.dot.className = 'dot bad';
     els.statusText.textContent = 'The launcher only works on Windows.';
     els.launch.disabled = true;
     return;
   }
-  if (state.minecraft.installed) {
+  if (next.minecraft.installed) {
     els.dot.className = 'dot ok';
     els.statusText.textContent = 'Minecraft Bedrock found';
     els.launch.disabled = false;
@@ -56,33 +75,108 @@ function renderStatus(state) {
   }
 }
 
-function fillSettings(settings) {
-  els.host.value = settings.serverHost;
-  els.port.value = settings.serverPort;
-  els.installPacks.checked = settings.installPacks;
-  els.closeOnLaunch.checked = settings.closeOnLaunch;
+/* ----------------------------------------------------------------- account */
+
+function setStage(name) {
+  els.stage.dataset.state = name; // empty | loading | ready
+  els.skeleton.hidden = name !== 'loading';
+  els.empty.hidden = name !== 'empty';
+  els.fallback.hidden = true;
+  if (name === 'ready') {
+    view.start();
+  } else {
+    view.stop();
+    if (name === 'empty') view.clear();
+  }
 }
 
-function readSettings() {
-  return {
-    serverHost: els.host.value.trim(),
-    serverPort: Number(els.port.value),
-    installPacks: els.installPacks.checked,
-    closeOnLaunch: els.closeOnLaunch.checked,
+/** A flat face of the skin, so there is always something to look at. */
+function showHead(png) {
+  els.head.src = png;
+  els.fallback.hidden = false;
+  els.spin.hidden = true;
+}
+
+function loadSkin(png) {
+  const request = ++skinRequest;
+  if (!png) {
+    setStage('empty');
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    if (request !== skinRequest) return;
+    els.spin.hidden = false;
+    view.setSkin(img);
+    setStage('ready');
+    // the panel may have been laid out after the animation started
+    requestAnimationFrame(() => view.redraw());
   };
+  img.onerror = () => {
+    if (request !== skinRequest) return;
+    setStage('ready');
+    showHead(png);
+  };
+  img.src = png;
 }
 
-async function persist() {
-  // The main process validates everything and returns the cleaned values.
-  const state = await window.wender.saveSettings(readSettings());
-  fillSettings(state.settings);
-  return state;
+function renderAccount() {
+  const account = state.account || {};
+  const history = (state.accounts && state.accounts.history) || [];
+  const selected = state.accounts && state.accounts.selected;
+
+  if (account.signedIn && account.name) {
+    els.name.textContent = account.name;
+    els.source.textContent = account.source === 'manual' ? 'picked' : account.source === 'xbox' ? 'Xbox' : 'Windows';
+    els.source.className = 'account-source' + (account.source === 'manual' ? '' : ' live');
+    els.hint.textContent = account.skin && account.skin.png
+      ? account.skin.cached
+        ? 'Skin from the last time the launcher was online.'
+        : 'Skin from your Minecraft profile.'
+      : 'No skin uploaded on your profile yet — the launcher shows one once you upload it.';
+    els.name.classList.remove('muted');
+  } else {
+    els.name.textContent = 'Not signed in';
+    els.source.textContent = '';
+    els.source.className = 'account-source';
+    els.hint.textContent =
+      'Sign in to the Microsoft Store or Xbox app and the launcher picks the account up. You can also type a gamertag below.';
+    els.name.classList.add('muted');
+  }
+
+  // history chips, only ones other than the one shown
+  els.history.replaceChildren();
+  for (const entry of history) {
+    if (entry === account.name) continue;
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = entry;
+    chip.title = `Show ${entry}`;
+    chip.addEventListener('click', () => pickAccount(entry));
+    els.history.appendChild(chip);
+  }
+  els.auto.hidden = !selected;
+
+  loadSkin(account.skin && account.skin.png ? account.skin.png : null);
 }
+
+async function pickAccount(name) {
+  setStage('loading');
+  state = await window.wender.selectAccount(name);
+  renderAccount();
+  renderStatus(state);
+}
+
+/* ------------------------------------------------------------------- wire */
 
 async function init() {
-  const state = await window.wender.getState();
-  fillSettings(state.settings);
+  state = await window.wender.getState();
+  els.installPacks.checked = state.settings.installPacks;
+  els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   renderStatus(state);
+  setStage(state.account && state.account.signedIn ? 'loading' : 'empty');
+  renderAccount();
 }
 
 els.recheck.addEventListener('click', async () => {
@@ -90,14 +184,51 @@ els.recheck.addEventListener('click', async () => {
   els.dot.className = 'dot checking';
   els.recheck.disabled = true;
   try {
-    const state = await window.wender.recheck();
+    state = await window.wender.recheck();
     renderStatus(state);
+    renderAccount();
   } finally {
     els.recheck.disabled = false;
   }
 });
 
-for (const el of [els.host, els.port, els.installPacks, els.closeOnLaunch]) {
+els.refresh.addEventListener('click', async () => {
+  els.refresh.classList.add('spinning');
+  setStage('loading');
+  try {
+    state = await window.wender.refreshAccount();
+    renderAccount();
+  } finally {
+    setTimeout(() => els.refresh.classList.remove('spinning'), 500);
+  }
+});
+
+els.form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = els.input.value.trim();
+  if (!name) return;
+  els.input.value = '';
+  await pickAccount(name);
+});
+
+els.auto.addEventListener('click', async () => {
+  setStage('loading');
+  state = await window.wender.autoAccount();
+  renderAccount();
+  renderStatus(state);
+});
+
+async function persist() {
+  state = await window.wender.saveSettings({
+    installPacks: els.installPacks.checked,
+    closeOnLaunch: els.closeOnLaunch.checked,
+  });
+  els.installPacks.checked = state.settings.installPacks;
+  els.closeOnLaunch.checked = state.settings.closeOnLaunch;
+  return state;
+}
+
+for (const el of [els.installPacks, els.closeOnLaunch]) {
   el.addEventListener('change', () => { persist(); });
 }
 
@@ -120,5 +251,7 @@ els.launch.addEventListener('click', async () => {
     els.launch.disabled = false;
   }
 });
+
+window.addEventListener('resize', () => view.redraw());
 
 init();

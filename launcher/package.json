@@ -12,7 +12,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check renderer/renderer.js",
+    "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check lib/account.js && node --check renderer/skinview.js && node --check renderer/renderer.js",
     "dist": "electron-builder --win --publish never"
   },
   "devDependencies": {

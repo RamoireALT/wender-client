@@ -60,15 +60,12 @@ function getComMojangDir(familyName) {
 }
 
 /**
- * Build the URL that Windows hands to Minecraft. The `minecraft:` protocol
- * is Mojang's own and needs no injection or game modification.
- * The config is expected to be sanitized already (see lib/config.js).
+ * The URL Windows hands to Minecraft. The `minecraft:` protocol is Mojang's
+ * own and needs no injection or game modification. The launcher no longer
+ * joins a server, so the URL simply opens the game.
  */
-function buildLaunchUrl(config) {
-  const host = config && config.serverHost ? config.serverHost : '';
-  if (!host) return 'minecraft:';
-  const port = Number.isInteger(config.serverPort) ? config.serverPort : 19132;
-  return `minecraft://connect/?serverUrl=${encodeURIComponent(host)}&serverPort=${port}`;
+function buildLaunchUrl() {
+  return 'minecraft:';
 }
 
 /**

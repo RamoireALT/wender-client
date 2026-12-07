@@ -3,31 +3,21 @@
 const fs = require('fs');
 const path = require('path');
 
+// The launcher no longer joins a server; these keys are kept only so an
+// existing config.json still loads without complaint (they are ignored).
 const DEFAULTS = Object.freeze({
-  serverHost: '',
-  serverPort: 19132,
   installPacks: true,
   closeOnLaunch: false,
 });
 
-const HOST_PATTERN = /^[A-Za-z0-9.-]{1,253}$/;
-
 /**
  * Validate and normalise a config object. Unknown keys are dropped and
  * invalid values fall back to the defaults, so a hand-edited or corrupted
- * file can never feed bad data into the launch URL.
+ * file can never feed bad data into the launcher.
  */
 function sanitize(input) {
   const src = input && typeof input === 'object' ? input : {};
   const out = { ...DEFAULTS };
-
-  if (typeof src.serverHost === 'string') {
-    const host = src.serverHost.trim();
-    if (host === '' || HOST_PATTERN.test(host)) out.serverHost = host;
-  }
-
-  const port = Number(src.serverPort);
-  if (Number.isInteger(port) && port >= 1 && port <= 65535) out.serverPort = port;
 
   if (typeof src.installPacks === 'boolean') out.installPacks = src.installPacks;
   if (typeof src.closeOnLaunch === 'boolean') out.closeOnLaunch = src.closeOnLaunch;
