@@ -21,7 +21,11 @@ git commit -m "Release v$VERSION" || echo "nothing to commit"
 git tag -f "v$VERSION"
 echo "Pushing v$VERSION"
 git push
-git push --tags
+git push origin "refs/tags/v$VERSION"
 echo
 echo "Pushed v$VERSION — the Build launcher workflow now publishes the release."
 echo "Watch it with: gh run watch   (or the Actions tab)"
+echo
+echo "Note: push only the tag for this version, never 'git push --tags'."
+echo "A second workflow run for the same tag makes electron-builder upload"
+echo "the blockmap to a duplicate release, and the update check then fails."
