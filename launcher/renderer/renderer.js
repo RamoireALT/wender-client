@@ -64,6 +64,10 @@ function setBusy(busy, label) {
   els.launchLabel.textContent = busy ? label || 'Launching...' : IDLE_LABEL;
 }
 
+// Set while a launch is in flight, so the status line is not overwritten by a
+// game-state patch halfway through it.
+let launching = false;
+
 function renderStatus(next) {
   if (!next.platformSupported) {
     els.dot.className = 'dot bad';
@@ -71,15 +75,39 @@ function renderStatus(next) {
     els.launch.disabled = true;
     return;
   }
-  if (next.minecraft.installed) {
-    els.dot.className = 'dot ok';
-    els.statusText.textContent = 'Minecraft Bedrock found';
-    els.launch.disabled = false;
-  } else {
+  if (!next.minecraft.installed) {
     els.dot.className = 'dot bad';
     els.statusText.textContent = 'Minecraft Bedrock for Windows not found';
     els.launch.disabled = true;
+    return;
   }
+
+  const game = next.game || {};
+  els.launch.disabled = false;
+
+  // The launcher follows the game, so the line says what is true right now:
+  // open with Wender Client in it, open without it, or not open at all.
+  if (game.starting) {
+    els.dot.className = 'dot busy';
+    els.statusText.textContent = 'Starting Minecraft with Wender Client...';
+    els.launchLabel.textContent = 'Starting...';
+    els.launch.disabled = true;
+    return;
+  }
+  if (game.running) {
+    els.dot.className = game.attached ? 'dot ok' : 'dot busy';
+    els.statusText.textContent = game.attached
+      ? 'Minecraft is running — Wender Client is in game'
+      : 'Minecraft is running (launched without Wender Client)';
+    els.launchLabel.textContent = game.attached ? 'Minecraft is running' : 'Restart with Wender Client';
+    // the button stays usable so "Restart with Wender Client" can do something
+    els.launch.disabled = false;
+    return;
+  }
+
+  els.dot.className = 'dot ok';
+  els.statusText.textContent = 'Minecraft Bedrock found';
+  if (!launching) els.launchLabel.textContent = IDLE_LABEL;
 }
 
 /* ----------------------------------------------------------------- account */
@@ -323,6 +351,7 @@ for (const el of [els.useInGame, els.closeOnLaunch]) {
 
 els.launch.addEventListener('click', async () => {
   els.launch.disabled = true;
+  launching = true;
   setBusy(true, 'Launching...');
   setMessage('', '');
   setNotes([]);
@@ -336,8 +365,11 @@ els.launch.addEventListener('click', async () => {
   } catch (error) {
     setMessage(`Something went wrong: ${error.message}`, 'bad');
   } finally {
+    launching = false;
     setBusy(false);
     els.launch.disabled = false;
+    // the state has moved on while we waited: show what is true now
+    if (state) renderStatus(state);
   }
 });
 

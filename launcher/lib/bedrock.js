@@ -68,6 +68,120 @@ function buildLaunchUrl() {
   return 'minecraft:';
 }
 
+/* ---------------------------------------------------- is the game running? */
+
+// The process Minecraft Bedrock opens for itself on Windows.
+const GAME_PROCESS = 'Minecraft.Windows';
+
+// Tauri/Tasklist output is one line per process; this reads its length.
+function processCount(stdout) {
+  const text = String(stdout || '').trim();
+  if (!text) return 0;
+  const first = text.split(/\r?\n/)[0];
+  const n = Number.parseInt(first, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * How many Minecraft processes are running right now.
+ *
+ * `tasklist` is part of Windows and answers in well under a second, which is
+ * what a status dot needs; PowerShell would take a second or more each poll.
+ * Resolves 0 on any failure, so a missing game reads as "not running" rather
+ * than as an error.
+ */
+function countGameProcesses() {
+  if (!isWindows()) return Promise.resolve(0);
+  return new Promise((resolve) => {
+    execFile(
+      'tasklist.exe',
+      ['/FI', `IMAGENAME eq ${GAME_PROCESS}.exe`, '/NH', '/FO', 'CSV'],
+      { timeout: 5000, windowsHide: true },
+      (error, stdout) => {
+        if (error) return resolve(0);
+        // "INFO: No tasks are running..." is one line and matches nothing
+        const lines = String(stdout || '')
+          .split(/\r?\n/)
+          .filter((line) => /^"/.test(line.trim()));
+        resolve(lines.length);
+      }
+    );
+  });
+}
+
+/** True while any Minecraft process is running. */
+async function isGameRunning() {
+  return (await countGameProcesses()) > 0;
+}
+
+/**
+ * Follow the game for as long as the launcher runs: `onChange(running)` fires
+ * whenever it starts or stops, and the current answer is returned. Polling is
+ * what an external process allows - Windows has no event for "that app
+ * closed" - so it is kept cheap and slow: tasklist, once every 2 seconds.
+ */
+function watchGame(onChange, { intervalMs = 2000 } = {}) {
+  let last = null;
+  let timer = null;
+  let stopped = false;
+
+  const tick = async () => {
+    if (stopped) return;
+    const running = await isGameRunning();
+    if (stopped) return;
+    if (running !== last) {
+      last = running;
+      try {
+        onChange(running);
+      } catch {
+        // a listener that throws must not stop the watch
+      }
+    }
+    timer = setTimeout(tick, intervalMs);
+    if (timer.unref) timer.unref();
+  };
+
+  tick();
+
+  return {
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+    /** The last answer, or null before the first poll. */
+    get current() {
+      return last;
+    },
+  };
+}
+
+/**
+ * Close the game, then wait for it to be gone.
+ *
+ * A relaunch must not run beside the old copy: two Minecraft windows sharing
+ * one save folder is how a world gets damaged. So the launcher asks the game to
+ * close, waits for the process to disappear, and only then starts it again.
+ * Resolves true when the game has closed.
+ */
+async function closeGame({ timeoutMs = 20000 } = {}) {
+  if (!isWindows()) return false;
+  await new Promise((resolve) => {
+    execFile(
+      'taskkill.exe',
+      ['/IM', `${GAME_PROCESS}.exe`, '/T'],
+      { timeout: 10000, windowsHide: true },
+      () => resolve(),
+    );
+  });
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!(await isGameRunning())) return true;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return false;
+}
+
 /* ------------------------------------------------------- in-game component */
 
 /** Where the in-game component sits: beside the app in a build, ../component in dev. */
@@ -105,9 +219,12 @@ function findComponent(componentDirPath) {
  * Minecraft itself, waits for its process, and the helper loads the DLL with
  * CreateRemoteThread(LoadLibraryW). Everything is logged to a file beside the
  * launcher's data, because a window-less launcher has nowhere else to say it.
- * Resolves { started, injected, pid, log } or { started: false, error }.
+ *
+ * `readyPath` is a file the helper writes the moment the DLL reports itself
+ * loaded: the launcher watches it instead of guessing when the game is up.
+ * Resolves { started, readyPath, log } or { started: false, error }.
  */
-async function launchWithComponent({ dllPath, scriptPath, logPath, args }) {
+async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, args }) {
   const log = [];
   const write = (line) => {
     log.push(`${new Date().toISOString()} ${line}`);
@@ -125,13 +242,13 @@ async function launchWithComponent({ dllPath, scriptPath, logPath, args }) {
   const child = execFile(
     powershell,
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath,
-      '-DllPath', dllPath, '-LogPath', logPath, ...args],
+      '-DllPath', dllPath, '-LogPath', logPath, '-ReadyPath', readyPath || logPath + '.ready', ...args],
     { windowsHide: true },
     (error) => {
       if (error) write(`the helper reported: ${error.message}`);
     },
   );
-  return { started: true, log: logPath };
+  return { started: true, log: logPath, readyPath: readyPath || logPath + '.ready' };
 }
 
 /**
@@ -170,6 +287,10 @@ module.exports = {
   buildLaunchUrl,
   componentDir,
   findComponent,
+  countGameProcesses,
+  isGameRunning,
+  closeGame,
+  watchGame,
   launchWithComponent,
   installPacks,
   isWindows,

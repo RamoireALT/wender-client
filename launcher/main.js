@@ -43,6 +43,59 @@ function getSkinCacheDir() {
   return path.join(app.getPath('userData'), 'skin-cache');
 }
 
+// ---------------------------------------------------- is the game running?
+
+// Kept in step with the game process by watchGame(): the window shows it, and
+// a launch that finds the game already open does not start a second one.
+let gameRunning = false;
+// True from the click until the game is up (or the launch gives up).
+let gameStarting = false;
+// True once the component has answered inside the game.
+let gameAttached = false;
+let gameWatch = null;
+
+function setGame(patch) {
+  const next = { running: gameRunning, starting: gameStarting, attached: gameAttached, ...patch };
+  if (next.running === gameRunning && next.starting === gameStarting && next.attached === gameAttached) {
+    return;
+  }
+  gameRunning = next.running;
+  gameStarting = next.starting;
+  gameAttached = next.attached;
+  broadcast({ state: currentState() });
+}
+
+/**
+ * Follow the game for as long as the launcher is open, so the window knows
+ * when it starts and when it stops without asking again.
+ */
+function startGameWatch() {
+  if (gameWatch) return;
+  gameWatch = bedrock.watchGame((running) => {
+    setGame({ running, starting: running ? gameStarting : false, attached: running ? gameAttached : false });
+    if (!running) gameAttached = false;
+  });
+}
+
+/**
+ * Wait until the component has said it is loaded, or the game window is at
+ * least open. The helper writes the ready file only after the DLL answers on
+ * its pipe, so this is evidence, not a guess.
+ */
+async function waitForGameReady(readyPath, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      fs.accessSync(readyPath);
+      return true;
+    } catch {
+      // not yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
 // The PowerShell helper that starts the game and loads the component.
 function componentScriptPath() {
   return app.isPackaged
@@ -53,6 +106,12 @@ function componentScriptPath() {
 // What the helper did, kept beside the launcher's own data.
 function componentLogPath() {
   return path.join(app.getPath('userData'), 'inject.log');
+}
+
+// Written by the helper the moment the component answers: proof the game is up
+// with Wender Client in it.
+function componentReadyPath() {
+  return path.join(app.getPath('userData'), 'inject.ready');
 }
 
 function createWindow() {
@@ -94,6 +153,7 @@ function currentState() {
     accounts: accountStore.load(),
     signIn: signInState(),
     update: updateState,
+    game: { running: gameRunning, starting: gameStarting, attached: gameAttached },
   };
 }
 
@@ -526,6 +586,34 @@ function registerIpc() {
     const settings = sanitize(configStore.load());
     const notes = [];
 
+    // Minecraft is already open. With the component wanted, close the game and
+    // start it again with Wender Client in it - starting a second copy beside
+    // the first is how a world gets damaged. Without it, say what is true.
+    if (await bedrock.isGameRunning()) {
+      if (!settings.useInGame) {
+        setGame({ running: true, starting: false });
+        return {
+          ok: true,
+          alreadyRunning: true,
+          message: 'Minecraft is already running. Close it before launching, or tick "Use Wender Client in game" and the launcher will restart it with Wender Client.',
+          notes: [],
+        };
+      }
+
+      setGame({ running: true, starting: true, attached: false });
+      broadcast({ state: currentState() });
+      const closed = await bedrock.closeGame();
+      if (!closed) {
+        setGame({ running: true, starting: false, attached: gameAttached });
+        return {
+          ok: false,
+          message: 'Minecraft is still open — close it, then launch again.',
+          notes: ['The launcher could not close Minecraft, so it did not start a second copy.'],
+        };
+      }
+      notes.push('Closed the running Minecraft so it could be started with Wender Client.');
+    }
+
     // "Use Wender Client in game": start the game with the component loaded
     // into it. If the component is not in this build, say so and start the
     // game the normal way rather than failing the launch.
@@ -535,23 +623,48 @@ function registerIpc() {
       if (!dll) {
         notes.push('Wender Client in game: this build has no in-game component, so Minecraft starts without it.');
       } else {
+        // A stale marker from an earlier launch would read as "ready" at once.
+        try {
+          fs.rmSync(componentReadyPath(), { force: true });
+        } catch {
+          // nothing to remove
+        }
+
+        setGame({ running: false, starting: true, attached: false });
         const result = await bedrock.launchWithComponent({
           dllPath: dll,
           scriptPath: componentScriptPath(),
           logPath: componentLogPath(),
+          readyPath: componentReadyPath(),
           args: [
             '-PackageName', minecraft.familyName ? `${minecraft.familyName}!App` : 'Microsoft.MinecraftUWP_8wekyb3d8bbwe!App',
           ],
         });
+
+        if (!result.started) {
+          setGame({ running: false, starting: false, attached: false });
+          notes.push('Wender Client in game: the launcher could not start Minecraft with the component.');
+          return { ok: false, message: 'Could not start Minecraft', notes };
+        }
+
+        // Wait for the component's own answer before saying it is in game.
+        const ready = await waitForGameReady(componentReadyPath(), 60000);
+        setGame({ running: true, starting: false, attached: ready });
+
         notes.push(
-          result.started
-            ? 'Wender Client in game: Minecraft is starting — press L in game to toggle the overlay. If nothing shows, the log is in Wender Client/data/inject.log.'
-            : 'Wender Client in game: the launcher could not start Minecraft with the component.',
+          ready
+            ? 'Wender Client is in the game — press L in game to toggle the overlay.'
+            : 'Minecraft started, but Wender Client did not answer. The reason is in Wender Client/data/inject.log.',
         );
         if (settings.closeOnLaunch) {
           setTimeout(() => app.quit(), 1500);
         }
-        return { ok: result.started, message: result.started ? 'Starting Minecraft with Wender Client' : 'Could not start Minecraft', notes };
+        return {
+          ok: true,
+          attached: ready,
+          message: ready ? 'Minecraft is running with Wender Client' : 'Minecraft is starting',
+          notes,
+        };
       }
     }
 
@@ -591,8 +704,16 @@ if (!app.requestSingleInstanceLock()) {
     // the state first would show "no skin" until something else refreshed it.
     await Promise.all([refreshMinecraft(), resumeAccount().catch(() => false)]);
     if (!account.signedIn) await refreshAccount();
+    // The game may already be open when the launcher starts: ask once before
+    // the window is built, then keep following it.
+    gameRunning = await bedrock.isGameRunning().catch(() => false);
+    startGameWatch();
     createWindow();
   });
 
   app.on('window-all-closed', () => app.quit());
+
+  app.on('will-quit', () => {
+    if (gameWatch) gameWatch.stop();
+  });
 }

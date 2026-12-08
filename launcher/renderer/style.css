@@ -199,7 +199,8 @@ body::before {
 }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(79, 214, 164, 0.15); }
 .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px rgba(255, 107, 129, 0.15); }
-.dot.checking {
+.dot.checking,
+.dot.busy {
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
   animation: pulse 1.1s ease-in-out infinite;

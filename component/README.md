@@ -8,7 +8,9 @@ process, and **L** toggles an overlay.
 
 - `WenderInit` (exported) starts on its own thread — the game is never delayed.
 - The launcher says hello on the pipe `\\.\pipe\wender-client-overlay` once it has
-  started the game; the component listens for it.
+  started the game; the component answers `READY pid=<pid>`. That answer is how
+  the launcher knows the game is up **with Wender Client inside it** instead of
+  guessing from a timer.
 - **L** toggles the overlay, but only while the Minecraft window is in front.
   A held key does not flicker it, and L with Ctrl/Alt/Shift held is left alone so
   game shortcuts keep working.
@@ -25,7 +27,13 @@ this is the file that starts drawing it.
 
 1. starts Minecraft through its app protocol (`minecraft:`);
 2. waits for `Minecraft.Windows.exe`;
-3. loads `Wender.dll` into it with `CreateRemoteThread(LoadLibraryW)`.
+3. loads `Wender.dll` into it with `CreateRemoteThread(LoadLibraryW)`;
+4. says hello on the pipe and waits for the component's `READY`, then writes the
+   ready file the launcher watches.
+
+The launcher itself follows the game for as long as it is open (`tasklist`
+every 2 s), so the window always knows whether Minecraft is running, starting,
+or closed — and whether this session has Wender Client in it.
 
 Every step is written to `%APPDATA%\wender-launcher\inject.log`. If anything
 fails the game still starts; only the overlay is missing, and the log says why.

@@ -33,6 +33,9 @@ for (const style of ['WS_EX_TOPMOST', 'WS_EX_NOACTIVATE', 'WS_EX_TOOLWINDOW']) {
 if (!/MA_NOACTIVATE/.test(source)) problems.push('clicking the overlay would take the focus from the game');
 if (!/SWP_NOACTIVATE/.test(source)) problems.push('moving the overlay would activate it');
 
+/** The answer the launcher waits for: without it the launcher cannot know the game is up. */
+if (!/READY pid=/.test(source)) problems.push('the component does not answer READY on the pipe');
+
 /** The launcher's handshake must match on both sides. */
 if (!/L"\\\\\\\\\.\\\\pipe\\\\wender-client-overlay"/.test(source)) {
   problems.push('the pipe name does not match the launcher');

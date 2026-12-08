@@ -13,6 +13,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$DllPath,
   [Parameter(Mandatory = $true)][string]$LogPath,
+  [string]$ReadyPath = '',
   [string]$PackageName = 'Microsoft.MinecraftUWP_8wekyb3d8bbwe',
   [int]$TimeoutSeconds = 45
 )
@@ -181,5 +182,43 @@ if ($error) {
   exit 5
 }
 
-Write-Log 'component loaded; press L in game to toggle the overlay'
+# Say it only when the component itself answers: the DLL writes READY to the
+# launcher's pipe, so a loaded-but-silent DLL is not reported as ready.
+Write-Log 'component loaded; waiting for it to answer'
+$pipe = '\\.\pipe\wender-client-overlay'
+$answered = $false
+$deadline = (Get-Date).AddSeconds(20)
+while ((Get-Date) -lt $deadline) {
+  try {
+    $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'wender-client-overlay', [System.IO.Pipes.PipeDirection]::InOut)
+    $client.Connect(1000)
+    $writer = New-Object System.IO.StreamWriter($client)
+    $writer.AutoFlush = $true
+    $writer.WriteLine('WENDER-CLIENT')
+    $reader = New-Object System.IO.StreamReader($client)
+    $answer = $reader.ReadLine()
+    $writer.Dispose(); $reader.Dispose(); $client.Dispose()
+    if ($answer -and $answer -like 'READY*') {
+      Write-Log "the component answered: $answer"
+      $answered = $true
+      break
+    }
+    Write-Log "unexpected answer: $answer"
+  } catch {
+    Start-Sleep -Milliseconds 500
+  }
+}
+
+if (-not $answered) {
+  Write-Log 'the component loaded but did not answer; the overlay may not be there'
+  exit 6
+}
+
+if ($ReadyPath) {
+  # the launcher watches this file: its appearance means "the game is up with Wender Client in it"
+  Set-Content -LiteralPath $ReadyPath -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding UTF8
+  Write-Log "ready marker written: $ReadyPath"
+}
+
+Write-Log 'component ready; press L in game to toggle the overlay'
 exit 0
