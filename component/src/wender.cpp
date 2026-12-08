@@ -305,6 +305,7 @@ void PlaceOverlay() {
   if (!g_overlay) return;
   if (!g_game || !IsWindow(g_game) || !IsWindowVisible(g_game) || IsIconic(g_game)) {
     ShowWindow(g_overlay, SW_HIDE);
+    Log("component: the game window is gone or minimised; the panel is hidden");
     return;
   }
   if (!g_visible) return;
@@ -321,11 +322,18 @@ void PlaceOverlay() {
   SetWindowPos(g_overlay, nullptr, x, y, kPanelW, kPanelH,
                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(g_overlay, nullptr, FALSE);
+
+  char line[96] = {0};
+  wsprintfA(line, "component: panel placed at %d,%d", x, y);
+  Log(line);
 }
 
 void ToggleOverlay() {
   g_visible = !g_visible;
-  if (!g_visible && g_overlay) ShowWindow(g_overlay, SW_HIDE);
+  if (g_overlay) {
+    // Hide has to be explicit: PlaceOverlay only ever shows.
+    ShowWindow(g_overlay, g_visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+  }
   PlaceOverlay();
 }
 
