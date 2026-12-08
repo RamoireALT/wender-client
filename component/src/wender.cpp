@@ -359,8 +359,9 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
   return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-// The launcher link lives further down, after the panel's own code; these two
-// are declared here so the component's thread can start them.
+// The launcher link and the log live further down, after the panel's own code;
+// they are declared here so the component's thread can use them.
+void Log(const char* line);
 void ReportReady(HANDLE pipe);
 DWORD WINAPI HandshakeThread(LPVOID param);
 
