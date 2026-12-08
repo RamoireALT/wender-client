@@ -85,14 +85,22 @@ function processCount(stdout) {
 /**
  * How many Minecraft processes are running right now.
  *
- * `tasklist` is part of Windows and answers in well under a second, which is
- * what a status dot needs; PowerShell would take a second or more each poll.
- * Resolves 0 on any failure, so a missing game reads as "not running" rather
- * than as an error.
+ * Two checks, because one of them is not enough on its own:
+ *
+ *  - `tasklist` is fast (a few hundred ms) and is asked first. But the game is
+ *    a Microsoft Store app that keeps running while its window is closed, and
+ *    tasklist does not always list it. Trusting it alone is how the launcher
+ *    came to say "starting" while Minecraft was open.
+ *  - `Get-Process` uses the same process list Task Manager shows, so it does
+ *    see a Store app that is still alive. It costs about a second, so it is
+ *    only asked when tasklist says nothing is running.
+ *
+ * Resolves 0 on any failure, so a missing game reads as "not running".
  */
 function countGameProcesses() {
   if (!isWindows()) return Promise.resolve(0);
-  return new Promise((resolve) => {
+
+  const viaTasklist = new Promise((resolve) => {
     execFile(
       'tasklist.exe',
       ['/FI', `IMAGENAME eq ${GAME_PROCESS}.exe`, '/NH', '/FO', 'CSV'],
@@ -107,6 +115,21 @@ function countGameProcesses() {
       }
     );
   });
+
+  const viaPowerShell = new Promise((resolve) => {
+    const command = `@(Get-Process -Name '${GAME_PROCESS}' -ErrorAction SilentlyContinue).Count`;
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      { timeout: 8000, windowsHide: true },
+      (error, stdout) => {
+        const n = Number.parseInt(String(stdout || '').trim(), 10);
+        resolve(error || !Number.isFinite(n) ? 0 : n);
+      }
+    );
+  });
+
+  return viaTasklist.then((fast) => (fast > 0 ? fast : viaPowerShell));
 }
 
 /** True while any Minecraft process is running. */
@@ -116,19 +139,23 @@ async function isGameRunning() {
 
 /**
  * Follow the game for as long as the launcher runs: `onChange(running)` fires
- * whenever it starts or stops, and the current answer is returned. Polling is
- * what an external process allows - Windows has no event for "that app
- * closed" - so it is kept cheap and slow: tasklist, once every 2 seconds.
+ * whenever it starts or stops. Polling is what an external process allows -
+ * Windows has no event for "that app closed" - so the gap between checks is
+ * wider than one check takes (tasklist plus, when it sees nothing, the
+ * PowerShell fallback: about 1.5 s), or the checks would queue up.
  */
-function watchGame(onChange, { intervalMs = 2000 } = {}) {
+function watchGame(onChange, { intervalMs = 3000 } = {}) {
   let last = null;
   let timer = null;
   let stopped = false;
 
   const tick = async () => {
     if (stopped) return;
+    const startedAt = Date.now();
     const running = await isGameRunning();
     if (stopped) return;
+    // never let a slow answer run the next check before this one is done
+    const wait = Math.max(intervalMs, Date.now() - startedAt + 500);
     if (running !== last) {
       last = running;
       try {
@@ -137,7 +164,7 @@ function watchGame(onChange, { intervalMs = 2000 } = {}) {
         // a listener that throws must not stop the watch
       }
     }
-    timer = setTimeout(tick, intervalMs);
+    timer = setTimeout(tick, wait);
     if (timer.unref) timer.unref();
   };
 
@@ -153,6 +180,42 @@ function watchGame(onChange, { intervalMs = 2000 } = {}) {
       return last;
     },
   };
+}
+
+/**
+ * The game's own processes, as a list of { pid, path }, read from one
+ * PowerShell call.
+ *
+ * `path` is what tells two copies apart: the Store app runs
+ * Minecraft.Windows.exe, and the Store's launcher (gamelaunchhelper.exe) sits
+ * beside it in the same install folder. Only the game itself counts as "the
+ * game is open"; the helper alone does not.
+ */
+function gameProcesses() {
+  if (!isWindows()) return Promise.resolve([]);
+  const command =
+    "Get-Process -Name 'Minecraft.Windows' -ErrorAction SilentlyContinue | " +
+    'ForEach-Object { $_.Id.ToString() + "|" + $_.Path }';
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      { timeout: 10000, windowsHide: true },
+      (error, stdout) => {
+        if (error) return resolve([]);
+        const list = String(stdout || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => /^\d+\|/.test(line))
+          .map((line) => {
+            const [pid, ...rest] = line.split('|');
+            return { pid: Number.parseInt(pid, 10), path: rest.join('|') };
+          })
+          .filter((entry) => Number.isFinite(entry.pid));
+        resolve(list);
+      }
+    );
+  });
 }
 
 /**
@@ -288,6 +351,7 @@ module.exports = {
   componentDir,
   findComponent,
   countGameProcesses,
+  gameProcesses,
   isGameRunning,
   closeGame,
   watchGame,

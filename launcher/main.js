@@ -56,6 +56,15 @@ let gameWatch = null;
 
 function setGame(patch) {
   const next = { running: gameRunning, starting: gameStarting, attached: gameAttached, ...patch };
+
+  // A game that is running is never also "starting": whatever set starting
+  // (a launch, a restart) is over once the game's process is there. Clearing
+  // it here, not in the caller, is what keeps the status line from sticking on
+  // "Starting..." when the process check and the launch disagree.
+  if (next.running) next.starting = false;
+  // Only a game that is running can have Wender Client in it.
+  if (!next.running) next.attached = false;
+
   if (next.running === gameRunning && next.starting === gameStarting && next.attached === gameAttached) {
     return;
   }
@@ -72,8 +81,8 @@ function setGame(patch) {
 function startGameWatch() {
   if (gameWatch) return;
   gameWatch = bedrock.watchGame((running) => {
+    // the game stopping means that session is gone, and Wender Client with it
     setGame({ running, starting: running ? gameStarting : false, attached: running ? gameAttached : false });
-    if (!running) gameAttached = false;
   });
 }
 
@@ -591,7 +600,7 @@ function registerIpc() {
     // the first is how a world gets damaged. Without it, say what is true.
     if (await bedrock.isGameRunning()) {
       if (!settings.useInGame) {
-        setGame({ running: true, starting: false });
+        setGame({ running: true, starting: false, attached: false });
         return {
           ok: true,
           alreadyRunning: true,
@@ -600,15 +609,19 @@ function registerIpc() {
         };
       }
 
-      setGame({ running: true, starting: true, attached: false });
-      broadcast({ state: currentState() });
+      setGame({ running: true, starting: false, attached: false });
+      // Close only the game's own processes. A Minecraft process we cannot see
+      // into (one left behind, or held by the Store) must not make the launcher
+      // announce a restart it cannot do, so the outcome is judged by whether
+      // the game is still there afterwards.
       const closed = await bedrock.closeGame();
       if (!closed) {
-        setGame({ running: true, starting: false, attached: gameAttached });
+        const still = await bedrock.gameProcesses();
+        setGame({ running: still.length > 0, starting: false, attached: false });
         return {
           ok: false,
           message: 'Minecraft is still open — close it, then launch again.',
-          notes: ['The launcher could not close Minecraft, so it did not start a second copy.'],
+          notes: ['The launcher did not start a second copy beside it.'],
         };
       }
       notes.push('Closed the running Minecraft so it could be started with Wender Client.');
@@ -648,8 +661,11 @@ function registerIpc() {
         }
 
         // Wait for the component's own answer before saying it is in game.
+        // If the game is up but never answers, say what is true: the game is
+        // running, Wender Client is not in it. Never leave "starting" behind.
         const ready = await waitForGameReady(componentReadyPath(), 60000);
-        setGame({ running: true, starting: false, attached: ready });
+        const runningNow = await bedrock.isGameRunning();
+        setGame({ running: runningNow, starting: false, attached: ready && runningNow });
 
         notes.push(
           ready
@@ -704,8 +720,8 @@ if (!app.requestSingleInstanceLock()) {
     // the state first would show "no skin" until something else refreshed it.
     await Promise.all([refreshMinecraft(), resumeAccount().catch(() => false)]);
     if (!account.signedIn) await refreshAccount();
-    // The game may already be open when the launcher starts: ask once before
-    // the window is built, then keep following it.
+    // The game may already be open when the launcher starts: ask before the
+    // window is built, then keep following it.
     gameRunning = await bedrock.isGameRunning().catch(() => false);
     startGameWatch();
     createWindow();

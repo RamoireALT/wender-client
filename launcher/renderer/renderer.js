@@ -87,21 +87,24 @@ function renderStatus(next) {
 
   // The launcher follows the game, so the line says what is true right now:
   // open with Wender Client in it, open without it, or not open at all.
-  if (game.starting) {
-    els.dot.className = 'dot busy';
-    els.statusText.textContent = 'Starting Minecraft with Wender Client...';
-    els.launchLabel.textContent = 'Starting...';
-    els.launch.disabled = true;
-    return;
-  }
+  //
+  // "running" is checked FIRST on purpose. It comes from watching the game's
+  // process; "starting" is set by the launch and cleared when that watch sees
+  // the game. If the two ever disagree, the game being open is the fact, and a
+  // status line that says "starting" forever is the worse mistake.
   if (game.running) {
     els.dot.className = game.attached ? 'dot ok' : 'dot busy';
     els.statusText.textContent = game.attached
       ? 'Minecraft is running — Wender Client is in game'
       : 'Minecraft is running (launched without Wender Client)';
     els.launchLabel.textContent = game.attached ? 'Minecraft is running' : 'Restart with Wender Client';
-    // the button stays usable so "Restart with Wender Client" can do something
-    els.launch.disabled = false;
+    return;
+  }
+  if (game.starting) {
+    els.dot.className = 'dot busy';
+    els.statusText.textContent = 'Starting Minecraft with Wender Client...';
+    els.launchLabel.textContent = 'Starting...';
+    els.launch.disabled = true;
     return;
   }
 
