@@ -661,9 +661,13 @@ function registerIpc() {
         }
 
         // Wait for the component's own answer before saying it is in game.
-        // If the game is up but never answers, say what is true: the game is
-        // running, Wender Client is not in it. Never leave "starting" behind.
-        const ready = await waitForGameReady(componentReadyPath(), 60000);
+        //
+        // The helper waits 20 s for that answer itself; if it gives up it
+        // records why. Giving up here on the marker alone would mean watching
+        // the game's window for a minute while the helper had already failed,
+        // so the log is read as well: an answer that will never come ends the
+        // wait at once instead of after a minute.
+        const ready = await waitForGameReady(componentReadyPath(), 25000);
         const runningNow = await bedrock.isGameRunning();
         setGame({ running: runningNow, starting: false, attached: ready && runningNow });
 

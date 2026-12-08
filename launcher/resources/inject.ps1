@@ -168,16 +168,19 @@ Write-Log "game process $pidGame found; loading the component"
 
 # the game is still loading its own DLLs at this point; a retry costs nothing
 $attempt = 0
-$error = $null
+# NOT named $error: PowerShell already owns $Error as a read-only automatic
+# variable, and assigning to it throws "Cannot overwrite variable Error" and
+# stops the script before the DLL is ever loaded.
+$injectError = $null
 while ($attempt -lt 6) {
   $attempt++
-  $error = [WenderInjector]::Inject($pidGame, $DllPath)
-  if (-not $error) { break }
-  Write-Log "attempt $attempt failed: $error"
+  $injectError = [WenderInjector]::Inject($pidGame, $DllPath)
+  if (-not $injectError) { break }
+  Write-Log "attempt $attempt failed: $injectError"
   Start-Sleep -Milliseconds 1500
 }
 
-if ($error) {
+if ($injectError) {
   Write-Log 'the component was not loaded'
   exit 5
 }
@@ -185,28 +188,36 @@ if ($error) {
 # Say it only when the component itself answers: the DLL writes READY to the
 # launcher's pipe, so a loaded-but-silent DLL is not reported as ready.
 Write-Log 'component loaded; waiting for it to answer'
-$pipe = '\\.\pipe\wender-client-overlay'
+# The component keeps ONE pipe instance and serves one knock at a time, so
+# this must connect, ask, read and let go - never retry in a tight loop, and
+# never leave a half-open client behind. Each attempt gets a fresh instance.
 $answered = $false
 $deadline = (Get-Date).AddSeconds(20)
-while ((Get-Date) -lt $deadline) {
+$attemptNo = 0
+while (-not $answered -and (Get-Date) -lt $deadline) {
+  $attemptNo++
+  $client = $null
   try {
     $client = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'wender-client-overlay', [System.IO.Pipes.PipeDirection]::InOut)
-    $client.Connect(1000)
-    $writer = New-Object System.IO.StreamWriter($client)
-    $writer.AutoFlush = $true
-    $writer.WriteLine('WENDER-CLIENT')
-    $reader = New-Object System.IO.StreamReader($client)
-    $answer = $reader.ReadLine()
-    $writer.Dispose(); $reader.Dispose(); $client.Dispose()
-    if ($answer -and $answer -like 'READY*') {
+    $client.Connect(2000)
+    $bytes = [System.Text.Encoding]::ASCII.GetBytes('WENDER-CLIENT')
+    $client.Write($bytes, 0, $bytes.Length)
+    $client.Flush()
+    $buffer = New-Object byte[] 128
+    $read = $client.Read($buffer, 0, $buffer.Length)
+    $answer = [System.Text.Encoding]::ASCII.GetString($buffer, 0, [Math]::Max(0, $read)).Trim()
+    if ($answer -like 'READY*') {
       Write-Log "the component answered: $answer"
       $answered = $true
-      break
+    } else {
+      Write-Log ("attempt {0}: answer was '{1}'" -f $attemptNo, $answer)
     }
-    Write-Log "unexpected answer: $answer"
   } catch {
-    Start-Sleep -Milliseconds 500
+    Write-Log ("attempt {0}: {1}" -f $attemptNo, $_.Exception.Message)
+  } finally {
+    if ($client) { $client.Dispose() }
   }
+  if (-not $answered) { Start-Sleep -Milliseconds 800 }
 }
 
 if (-not $answered) {

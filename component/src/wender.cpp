@@ -191,8 +191,10 @@ LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
 
 /** One line to the launcher: the game has started and the overlay is ready. */
 void ReportReady(HANDLE pipe) {
-  char reply[128] = {0};
-  const int length = wsprintfA(reply, "READY pid=%lu", GetCurrentProcessId());
+  // A zero-terminated line, because the launcher reads it as a line: an
+  // unterminated buffer reads back as empty and looks like no answer at all.
+  char reply[64] = {0};
+  const int length = wsprintfA(reply, "READY pid=%lu\n", GetCurrentProcessId());
   DWORD written = 0;
   WriteFile(pipe, reply, static_cast<DWORD>(length), &written, nullptr);
 }
@@ -217,13 +219,17 @@ DWORD WINAPI HandshakeThread(LPVOID) {
       continue;
     }
 
+    // Wait for a client to arrive, then answer once. The launcher may knock
+    // more than once while it decides, so the loop serves each knock.
     if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
       char buffer[64] = {0};
       DWORD read = 0;
-      if (ReadFile(pipe, buffer, sizeof(buffer) - 1, &read, nullptr)) {
-        if (read >= sizeof(kHello) - 1 && memcmp(buffer, kHello, sizeof(kHello) - 1) == 0) {
+      if (ReadFile(pipe, buffer, sizeof(buffer) - 1, &read, nullptr) && read > 0) {
+        if (memcmp(buffer, kHello, sizeof(kHello) - 1) == 0) {
           OutputDebugStringW(L"Wender Client: launcher handshake received\n");
           ReportReady(pipe);
+        } else {
+          OutputDebugStringW(L"Wender Client: unexpected hello, ignored\n");
         }
       }
       FlushFileBuffers(pipe);

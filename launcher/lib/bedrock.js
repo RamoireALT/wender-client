@@ -288,11 +288,12 @@ function findComponent(componentDirPath) {
  * Resolves { started, readyPath, log } or { started: false, error }.
  */
 async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, args }) {
-  const log = [];
+  // The helper writes its own lines to this same file, so each line is
+  // appended: rewriting the file from here would wipe the helper's log and the
+  // very reason a launch failed would be gone.
   const write = (line) => {
-    log.push(`${new Date().toISOString()} ${line}`);
     try {
-      fs.writeFileSync(logPath, log.join('\n') + '\n', 'utf8');
+      fs.appendFileSync(logPath, `${new Date().toISOString()} launcher: ${line}\n`, 'utf8');
     } catch {
       // a log we cannot write is not worth failing a launch over
     }
