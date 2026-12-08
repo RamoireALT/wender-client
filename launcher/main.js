@@ -6,7 +6,7 @@ const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
-const { createAccountStore, startSignIn, pollSignIn, xstsFor, xboxProfile, bedrockSkin, fetchSkin, isValidName } = require('./lib/account');
+const { createAccountStore, bedrockSkin, fetchSkin, isValidName } = require('./lib/account');
 const discord = require('./lib/discord');
 const bedrock = require('./lib/bedrock');
 
@@ -312,18 +312,14 @@ async function skinForAccount(gamertag, xuid) {
 }
 
 /**
- * Sign in again silently with the remembered account, so a launch after a
- * restart needs no code. Resolves true when the account is back.
+ * Bring the account back on start-up. There is nothing to resume silently any
+ * more: a Discord sign-in is the account, and it is remembered as the profile
+ * that was signed in with, so no network call and no code are needed.
  */
 async function resumeAccount() {
   const saved = loadSavedAccount();
-  if (!saved.refreshToken || !saved.gamertag) return false;
-  const xsts = await xstsFor(saved.refreshToken);
-  if (!xsts.ok) return false;
-  saveAccount({ refreshToken: xsts.refreshToken });
-  const profile = await xboxProfile(xsts.userHash, xsts.xsts);
-  const gamertag = profile.gamertag || saved.gamertag;
-  await completeSignIn({ gamertag, xuid: profile.xuid || saved.xuid });
+  if (!saved.discord || !saved.discord.id) return false;
+  await completeDiscordSignIn(saved.discord);
   return true;
 }
 
@@ -496,75 +492,6 @@ async function completeDiscordSignIn(profile) {
   return account;
 }
 
-/**
- * Start a sign-in: a code for the person to enter on Microsoft's page, then a
- * poll until they have done it. The window is told as it goes.
- */
-async function beginSignIn() {
-  cancelSignIn();
-  const started = await startSignIn();
-  if (!started.ok) {
-    return { ok: false, message: started.message || 'Could not reach Microsoft. Check your connection and try again.' };
-  }
-
-  const current = {
-    deviceCode: started.deviceCode,
-    userCode: started.userCode,
-    url: started.url,
-    expiresAt: Date.now() + started.expiresIn * 1000,
-    timer: null,
-  };
-  signIn = current;
-  broadcast({ signIn: signInState() });
-
-  const interval = Math.max(3, started.interval) * 1000;
-  current.timer = setInterval(async () => {
-    if (signIn !== current) return;
-    if (Date.now() > current.expiresAt) {
-      cancelSignIn();
-      broadcast({ signIn: { active: false, error: 'The code expired. Try again to get a new one.' } });
-      return;
-    }
-
-    const polled = await pollSignIn(current.deviceCode);
-    if (signIn !== current) return;
-    if (polled.pending) return;
-
-    cancelSignIn();
-    if (!polled.ok) {
-      broadcast({ signIn: { active: false, error: polled.message || 'Sign-in failed.' } });
-      return;
-    }
-
-    broadcast({ signIn: { active: false, working: true } });
-    const xsts = await xstsFor(polled.refreshToken);
-    if (!xsts.ok) {
-      broadcast({
-        signIn: {
-          active: false,
-          error:
-            xsts.reason === 'no-xbox-profile'
-              ? 'That Microsoft account has no Xbox profile yet. Create one at xbox.com, then sign in again.'
-              : 'Xbox Live did not accept the sign-in. Try again.',
-        },
-      });
-      return;
-    }
-
-    const profile = await xboxProfile(xsts.userHash, xsts.xsts);
-    if (!profile.gamertag) {
-      broadcast({ signIn: { active: false, error: 'Signed in, but Xbox did not return a gamertag.' } });
-      return;
-    }
-
-    saveAccount({ gamertag: profile.gamertag, xuid: profile.xuid, refreshToken: xsts.refreshToken });
-    await completeSignIn({ gamertag: profile.gamertag, xuid: profile.xuid });
-    broadcast({ signIn: { active: false, done: true }, state: currentState() });
-  }, interval);
-
-  return { ok: true, ...signInState() };
-}
-
 /** Send a patch to the window, if it is open. */
 function broadcast(patch) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -694,26 +621,6 @@ function registerIpc() {
     return currentState();
   });
 
-  // Sign in with Microsoft: returns a code to enter, then the window is told.
-  ipcMain.handle('account:signin', async () => {
-    const started = await beginSignIn();
-    return { ...started, signIn: signInState(), state: currentState() };
-  });
-
-  // Only Microsoft's own sign-in page is ever opened from the window.
-  ipcMain.handle('shell:open-signin', (_event, url) => {
-    let target;
-    try {
-      target = new URL(String(url || ''));
-    } catch {
-      return { ok: false };
-    }
-    const allowed = target.protocol === 'https:' && (target.hostname === 'microsoft.com' || target.hostname.endsWith('.microsoft.com'));
-    if (!allowed) return { ok: false };
-    shell.openExternal(target.toString());
-    return { ok: true };
-  });
-
   // Sign in with Discord: the browser opens, and the window is told when done.
   ipcMain.handle('account:signin-discord', async () => {
     const started = await beginDiscordSignIn();
@@ -795,6 +702,15 @@ function registerIpc() {
   ipcMain.handle('game:launch', async () => {
     if (!bedrock.isWindows()) {
       return { ok: false, message: 'The launcher only works on Windows.' };
+    }
+    // Wender Client is for the people in the server: no Discord account, no game.
+    const saved = loadSavedAccount();
+    if (!saved.discord || !saved.discord.id) {
+      return {
+        ok: false,
+        needsSignIn: true,
+        message: 'Sign in with Discord first — Minecraft starts only for signed-in players.',
+      };
     }
     if (!minecraft.installed) {
       await refreshMinecraft();

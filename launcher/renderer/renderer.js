@@ -22,11 +22,6 @@ const els = {
   hint: $('accountHint'),
   signIn: $('accountSignIn'),
   signOut: $('accountSignOut'),
-  panel: $('signInPanel'),
-  code: $('signInCode'),
-  copy: $('signInCopy'),
-  open: $('signInOpen'),
-  cancel: $('signInCancel'),
   error: $('signInError'),
   // Discord: the code box for when the browser cannot reach the launcher
   discordCodeBox: $('discordCodeBox'),
@@ -89,6 +84,17 @@ function renderStatus(next) {
 
   const game = next.game || {};
   els.launch.disabled = false;
+
+  // No Discord account: the game is not started at all, and the line says so
+  // before anything about the game. This is the gate, not a suggestion.
+  const account = next.account || {};
+  if (!(account.signedIn && account.source === 'discord')) {
+    els.dot.className = 'dot busy';
+    els.statusText.textContent = 'Sign in with Discord to play — Wender Client is for the server.';
+    els.launchLabel.textContent = 'Sign in with Discord first';
+    els.launch.disabled = true;
+    return;
+  }
 
   // The launcher follows the game, so the line says what is true right now:
   // open with Wender Client in it, open without it, or not open at all.
@@ -159,7 +165,7 @@ function renderAccount() {
 
   if (account.signedIn && account.name && !signIn.active) {
     els.name.textContent = account.name;
-    els.source.textContent = account.source === 'discord' ? 'Discord' : 'Xbox';
+    els.source.textContent = 'Discord';
     els.source.className = 'account-source live';
     els.name.classList.remove('muted');
     if (account.source === 'discord') {
@@ -179,7 +185,7 @@ function renderAccount() {
     els.name.classList.add('muted');
     els.hint.textContent = signIn.kind === 'discord'
       ? 'Finish signing in on Discord\'s page in your browser.'
-      : 'Finish the sign-in on Microsoft\'s page.';
+      : 'Finish the sign-in on Discord\'s page.';
     els.signOut.hidden = true;
   } else {
     els.name.textContent = 'Not signed in';
@@ -193,19 +199,15 @@ function renderAccount() {
   // Signing in is only offered when there is no account (a signed-in player
   // signs out first), and only while no sign-in is already running.
   els.signIn.hidden = Boolean(signIn.active) || Boolean(account.signedIn && account.name);
-  // A Discord sign-in happens in the browser: the panel only offers a place to
-  // paste the code if the page could not reach the launcher itself.
+  // A Discord sign-in happens in the browser: the only thing the launcher can
+  // offer is a place to paste the code, for when the page could not reach it.
   const discordFlow = signIn.active && signIn.kind === 'discord';
-  els.panel.hidden = !signIn.active || discordFlow;
   if (els.discordCodeBox) els.discordCodeBox.hidden = !discordFlow;
   if (els.discordJoin) {
     els.discordJoin.hidden = !(account.signedIn && account.source === 'discord');
   }
   els.error.hidden = !signIn.error;
   els.error.textContent = signIn.error || '';
-  if (signIn.active) {
-    els.code.textContent = signIn.code || '----';
-  }
 
   if (account.skin && account.skin.png) {
     loadSkin(account.skin.png);
@@ -373,29 +375,6 @@ if (els.discordCodeInput) {
 }
 if (els.discordJoin) els.discordJoin.addEventListener('click', () => window.wender.joinDiscord());
 
-els.cancel.addEventListener('click', async () => {
-  state = { ...state, signIn: { active: false } };
-  renderAccount();
-  await window.wender.cancelSignIn();
-});
-
-els.open.addEventListener('click', () => {
-  const url = (state.signIn && state.signIn.url) || 'https://www.microsoft.com/link';
-  window.wender.openExternal(url);
-});
-
-els.copy.addEventListener('click', async () => {
-  const code = (state.signIn && state.signIn.code) || '';
-  if (!code) return;
-  try {
-    await navigator.clipboard.writeText(code);
-    els.copy.classList.add('copied');
-    setTimeout(() => els.copy.classList.remove('copied'), 1200);
-  } catch {
-    // The code is on screen anyway.
-  }
-});
-
 els.signOut.addEventListener('click', async () => {
   setStage('empty');
   state = { ...(await window.wender.signOut()), signIn: { active: false } };
@@ -435,6 +414,7 @@ els.launch.addEventListener('click', async () => {
     launching = false;
     setBusy(false);
     els.launch.disabled = false;
+
     // the state has moved on while we waited: show what is true now
     if (state) renderStatus(state);
   }

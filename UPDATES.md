@@ -4,6 +4,16 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.21
+
+- **Discord is the only account.** The Microsoft sign-in is gone: no code to
+  copy, no Microsoft page, nothing that asks for an Xbox account.
+- **Sign in with Discord to play.** Without a Discord account the launcher does
+  not start Minecraft at all — the button says "Sign in with Discord first" and
+  the status line says why.
+- Your Minecraft skin is still read from the Xbox gamertag you signed in with
+  before, if you had one, so it does not disappear.
+
 ## 0.1.20
 
 - **Sign in with Discord.** The launcher's account is now a Discord account:
