@@ -310,21 +310,41 @@ void PlaceOverlay() {
   }
   if (!g_visible) return;
 
+  // The game's window on the screen, not its client area: the panel is placed
+  // inside that rectangle and then kept inside the monitor the game is on, so
+  // it can never end up half off the screen.
   RECT game;
-  if (!GetClientRect(g_game, &game)) return;
-  POINT topLeft = {0, 0};
-  ClientToScreen(g_game, &topLeft);
+  if (!GetWindowRect(g_game, &game)) return;
   const int gameW = game.right - game.left;
+  const int gameH = game.bottom - game.top;
+  if (gameW < 100 || gameH < 100) return;
 
-  const int x = topLeft.x + (gameW - kPanelW) / 2;
-  const int y = topLeft.y + 60;
+  MONITORINFO monitor = {sizeof(monitor)};
+  if (!GetMonitorInfoW(MonitorFromWindow(g_game, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    monitor.rcWork = game;
+  }
+  const RECT& work = monitor.rcWork;
+
+  int x = game.left + (gameW - kPanelW) / 2;
+  int y = game.top + 60;
+
+  // never wider or taller than the screen it sits on
+  if (kPanelW > work.right - work.left) x = work.left;
+  if (x < work.left) x = work.left;
+  if (x + kPanelW > work.right) x = work.right - kPanelW;
+
+  if (y < work.top) y = work.top;
+  if (y + kPanelH > work.bottom) y = work.bottom - kPanelH;
 
   SetWindowPos(g_overlay, nullptr, x, y, kPanelW, kPanelH,
                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(g_overlay, nullptr, FALSE);
 
-  char line[96] = {0};
-  wsprintfA(line, "component: panel placed at %d,%d", x, y);
+  char line[160] = {0};
+  wsprintfA(line, "component: panel placed at %d,%d (game %d,%d %dx%d, work %d,%d %dx%d)",
+            x, y, static_cast<int>(game.left), static_cast<int>(game.top), gameW, gameH,
+            static_cast<int>(work.left), static_cast<int>(work.top),
+            static_cast<int>(work.right - work.left), static_cast<int>(work.bottom - work.top));
   Log(line);
 }
 
