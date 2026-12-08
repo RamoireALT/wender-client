@@ -17,8 +17,22 @@ if (!/__declspec\(dllexport\)\s+DWORD\s+WINAPI\s+WenderInit/.test(source)) {
 }
 
 /** DllMain starts the thread; without it nothing ever runs. */
-if (!/BOOL\s+APIENTRY\s+DllMain/.test(source) || !/CreateThread\([^)]*WenderInit/.test(source)) {
-  problems.push('DllMain does not start WenderInit on its own thread');
+if (!/BOOL\s+APIENTRY\s+DllMain/.test(source)) {
+  problems.push('there is no DllMain');
+}
+// The component must never wait inside DllMain (the loader lock is held there:
+// the window is created, and the game is dead if anything blocks), and the
+// exported entry must only start the thread.
+if (!/DllMain[\s\S]{0,400}WenderInit\(nullptr\)/.test(source)) {
+  problems.push('DllMain does not start the component');
+}
+if (!/__declspec\(dllexport\)[\s\S]{0,200}CreateThread\([^)]*RunComponent/.test(source)) {
+  problems.push('WenderInit does not start RunComponent on its own thread');
+}
+if (/CreateWindowExW[\s\S]{0,2000}BOOL\s+APIENTRY\s+DllMain/.test(source) &&
+    source.indexOf('CreateWindowExW') < source.indexOf('BOOL APIENTRY DllMain') &&
+    !/DWORD WINAPI RunComponent/.test(source)) {
+  problems.push('the window is created off the component thread');
 }
 
 /** The key the overlay toggles on, and the check that the game is in front. */

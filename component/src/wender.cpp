@@ -359,6 +359,64 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
   return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
+/**
+ * Our own thread, started from DllMain.
+ *
+ * DllMain runs while the loader holds its lock, so it may not wait for
+ * anything. Everything the component needs happens here instead: windows,
+ * hook, pipe, message loop.
+ */
+DWORD WINAPI RunComponent(LPVOID) {
+  if (!RegisterOverlayClass()) {
+    OutputDebugStringW(L"Wender Client: could not register the panel class\n");
+    return 1;
+  }
+
+  g_loadedAt = GetTickCount();
+
+  // The game window is the one with the class Minecraft opens for itself.
+  g_game = FindWindowW(L"Minecraft", nullptr);
+  if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
+
+  g_overlay = CreateWindowExW(
+      WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+      kClassName, kWindowTitle, WS_POPUP,
+      0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
+  if (!g_overlay) {
+    OutputDebugStringW(L"Wender Client: could not create the panel window\n");
+    return 2;
+  }
+
+  SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
+  SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
+  SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
+
+  HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
+  if (!hook) OutputDebugStringW(L"Wender Client: the keyboard hook was refused; L will not work\n");
+
+  HANDLE handshake = CreateThread(nullptr, 0, HandshakeThread, nullptr, 0, nullptr);
+  OutputDebugStringW(L"Wender Client: component thread up\n");
+
+  // A message loop of its own: the game's loop is not ours to borrow.
+  MSG msg;
+  while (!g_quit && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+
+  if (hook) UnhookWindowsHookEx(hook);
+  if (handshake) {
+    g_quit = true;
+    // wake the pipe thread so it can leave
+    HANDLE poke = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                              OPEN_EXISTING, 0, nullptr);
+    if (poke != INVALID_HANDLE_VALUE) CloseHandle(poke);
+    WaitForSingleObject(handshake, 1000);
+    CloseHandle(handshake);
+  }
+  return 0;
+}
+
 bool RegisterOverlayClass() {
   WNDCLASSEXW wc = {sizeof(wc)};
   wc.lpfnWndProc = OverlayProc;
@@ -490,46 +548,11 @@ DWORD WINAPI HandshakeThread(LPVOID) {
 }  // namespace
 
 extern "C" __declspec(dllexport) DWORD WINAPI WenderInit(LPVOID) {
-  if (!RegisterOverlayClass()) return 1;
-
-  g_loadedAt = GetTickCount();
-
-  // The game window is the one with the class Minecraft opens for itself.
-  g_game = FindWindowW(L"Minecraft", nullptr);
-  if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
-
-  g_overlay = CreateWindowExW(
-      WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-      kClassName, kWindowTitle, WS_POPUP,
-      0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
-  if (!g_overlay) return 2;
-
-  SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
-  SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
-  SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
-
-  HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
-  if (!hook) return 3;
-
-  HANDLE handshake = CreateThread(nullptr, 0, HandshakeThread, nullptr, 0, nullptr);
-
-  // A message loop of its own: the game's loop is not ours to borrow.
-  MSG msg;
-  while (!g_quit && GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
-  }
-
-  UnhookWindowsHookEx(hook);
-  if (handshake) {
-    g_quit = true;
-    // wake the pipe thread so it can leave
-    HANDLE poke = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                              OPEN_EXISTING, 0, nullptr);
-    if (poke != INVALID_HANDLE_VALUE) CloseHandle(poke);
-    WaitForSingleObject(handshake, 1000);
-    CloseHandle(handshake);
-  }
+  // Called by the launcher's injection, and by DllMain below: both only start
+  // the component's own thread and return at once.
+  HANDLE thread = CreateThread(nullptr, 0, RunComponent, nullptr, 0, nullptr);
+  if (!thread) return 1;
+  CloseHandle(thread);
   return 0;
 }
 
@@ -538,8 +561,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     g_instance = module;
     DisableThreadLibraryCalls(module);
     // The host process is not ours to delay: start everything on our own thread.
-    HANDLE thread = CreateThread(nullptr, 0, WenderInit, nullptr, 0, nullptr);
-    if (thread) CloseHandle(thread);
+    WenderInit(nullptr);
   }
   return TRUE;
 }
