@@ -35,6 +35,10 @@ constexpr wchar_t kPipeName[] = L"\\\\.\\pipe\\wender-client-overlay";
 /** The launcher writes this to the pipe; anything else is ignored. */
 constexpr char kHello[] = "WENDER-CLIENT";
 
+// Declared up here because the panel's placement logs as it goes; the body is
+// further down, beside the rest of the launcher link.
+void Log(const char* line);
+
 constexpr UINT_PTR kFollowTimer = 1;
 constexpr UINT kFollowIntervalMs = 250;
 constexpr UINT_PTR kClockTimer = 2;
