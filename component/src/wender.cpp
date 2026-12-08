@@ -100,7 +100,7 @@ void DrawTextIn(HDC dc, const wchar_t* text, RECT rect, COLORREF colour, HFONT f
 }
 
 /** "1:04" for a session of 64 seconds. */
-void FormatDuration(DWORD seconds, wchar_t* out, int size) {
+void FormatDuration(DWORD seconds, wchar_t* out) {
   wsprintfW(out, L"%lu:%02lu", seconds / 60, seconds % 60);
 }
 
@@ -110,7 +110,7 @@ void PaintInfo(HDC dc, int left, int top, int width) {
 
   DWORD session = (GetTickCount() - g_loadedAt) / 1000;
   wchar_t sessionText[32];
-  FormatDuration(session, sessionText, 32);
+  FormatDuration(session, sessionText);
 
   wchar_t pidText[32];
   wsprintfW(pidText, L"%lu", GetCurrentProcessId());
@@ -359,63 +359,10 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
   return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-/**
- * Our own thread, started from DllMain.
- *
- * DllMain runs while the loader holds its lock, so it may not wait for
- * anything. Everything the component needs happens here instead: windows,
- * hook, pipe, message loop.
- */
-DWORD WINAPI RunComponent(LPVOID) {
-  if (!RegisterOverlayClass()) {
-    OutputDebugStringW(L"Wender Client: could not register the panel class\n");
-    return 1;
-  }
-
-  g_loadedAt = GetTickCount();
-
-  // The game window is the one with the class Minecraft opens for itself.
-  g_game = FindWindowW(L"Minecraft", nullptr);
-  if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
-
-  g_overlay = CreateWindowExW(
-      WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-      kClassName, kWindowTitle, WS_POPUP,
-      0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
-  if (!g_overlay) {
-    OutputDebugStringW(L"Wender Client: could not create the panel window\n");
-    return 2;
-  }
-
-  SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
-  SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
-  SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
-
-  HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
-  if (!hook) OutputDebugStringW(L"Wender Client: the keyboard hook was refused; L will not work\n");
-
-  HANDLE handshake = CreateThread(nullptr, 0, HandshakeThread, nullptr, 0, nullptr);
-  OutputDebugStringW(L"Wender Client: component thread up\n");
-
-  // A message loop of its own: the game's loop is not ours to borrow.
-  MSG msg;
-  while (!g_quit && GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    TranslateMessage(&msg);
-    DispatchMessageW(&msg);
-  }
-
-  if (hook) UnhookWindowsHookEx(hook);
-  if (handshake) {
-    g_quit = true;
-    // wake the pipe thread so it can leave
-    HANDLE poke = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                              OPEN_EXISTING, 0, nullptr);
-    if (poke != INVALID_HANDLE_VALUE) CloseHandle(poke);
-    WaitForSingleObject(handshake, 1000);
-    CloseHandle(handshake);
-  }
-  return 0;
-}
+// The launcher link lives further down, after the panel's own code; these two
+// are declared here so the component's thread can start them.
+void ReportReady(HANDLE pipe);
+DWORD WINAPI HandshakeThread(LPVOID param);
 
 bool RegisterOverlayClass() {
   WNDCLASSEXW wc = {sizeof(wc)};
@@ -494,6 +441,64 @@ LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
 }
 
 /* ------------------------------------------------------------- the launcher */
+
+/**
+ * Our own thread, started from DllMain.
+ *
+ * DllMain runs while the loader holds its lock, so it may not wait for
+ * anything. Everything the component needs happens here instead: windows,
+ * hook, pipe, message loop.
+ */
+DWORD WINAPI RunComponent(LPVOID) {
+  if (!RegisterOverlayClass()) {
+    OutputDebugStringW(L"Wender Client: could not register the panel class\n");
+    return 1;
+  }
+
+  g_loadedAt = GetTickCount();
+
+  // The game window is the one with the class Minecraft opens for itself.
+  g_game = FindWindowW(L"Minecraft", nullptr);
+  if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
+
+  g_overlay = CreateWindowExW(
+      WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+      kClassName, kWindowTitle, WS_POPUP,
+      0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
+  if (!g_overlay) {
+    OutputDebugStringW(L"Wender Client: could not create the panel window\n");
+    return 2;
+  }
+
+  SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
+  SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
+  SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
+
+  HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
+  if (!hook) OutputDebugStringW(L"Wender Client: the keyboard hook was refused; L will not work\n");
+
+  HANDLE handshake = CreateThread(nullptr, 0, HandshakeThread, nullptr, 0, nullptr);
+  OutputDebugStringW(L"Wender Client: component thread up\n");
+
+  // A message loop of its own: the game's loop is not ours to borrow.
+  MSG msg;
+  while (!g_quit && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+
+  if (hook) UnhookWindowsHookEx(hook);
+  if (handshake) {
+    g_quit = true;
+    // wake the pipe thread so it can leave
+    HANDLE poke = CreateFileW(kPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                              OPEN_EXISTING, 0, nullptr);
+    if (poke != INVALID_HANDLE_VALUE) CloseHandle(poke);
+    WaitForSingleObject(handshake, 1000);
+    CloseHandle(handshake);
+  }
+  return 0;
+}
 
 /** One line to the launcher: the game has started and the overlay is ready. */
 void ReportReady(HANDLE pipe) {
