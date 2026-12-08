@@ -47,9 +47,13 @@ for (const page of ['Info', 'Modules', 'Keys']) {
 if (!/ToggleOverlay\(\)/.test(source)) problems.push('the overlay cannot be toggled');
 if (!/FormatDuration/.test(source)) problems.push('no session clock on the panel');
 if (!/SetWindowsHookExW\(WH_KEYBOARD_LL/.test(source)) problems.push('no low-level keyboard hook');
-if (!/GameIsInFront\(\)/.test(source) || !/GetAncestor\(front, GA_PARENT\)/.test(source)) {
+// limited to the game: the window in front must belong to the game's process
+if (!/GameIsInFront\(\)/.test(source) || !/GetWindowThreadProcessId\(front, &owner\)/.test(source) ||
+    !/owner == GetCurrentProcessId\(\)/.test(source)) {
   problems.push('the key is not limited to the game window');
 }
+/** An L that does nothing must still leave a trace in the log. */
+if (!/component: L seen/.test(source)) problems.push('a key press that is ignored is not logged');
 /** A key must never be swallowed: the hook always passes it on. */
 if (!/return CallNextHookEx\(nullptr, code, wParam, lParam\);/.test(source)) {
   problems.push('the keyboard hook does not pass keys on');

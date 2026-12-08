@@ -433,15 +433,14 @@ void HandleKey(WPARAM key) {
  * ancestor of it.
  */
 bool GameIsInFront() {
-  if (!g_game || !IsWindow(g_game)) return false;
+  // The game's window in a Store app is not always the one in front: a child of
+  // it can be, and the panel itself never is. So this asks the process instead:
+  // is the window in front owned by the game? (Same process, not a child of it.)
   HWND front = GetForegroundWindow();
   if (!front) return false;
-  if (front == g_game) return true;
-  for (HWND h = GetAncestor(front, GA_PARENT); h; h = GetAncestor(h, GA_PARENT)) {
-    if (h == g_game) return true;
-  }
-  // the game's window itself may sit under the one in front of it
-  return GetAncestor(g_game, GA_ROOT) == GetAncestor(front, GA_ROOT);
+  DWORD owner = 0;
+  GetWindowThreadProcessId(front, &owner);
+  return owner == GetCurrentProcessId();
 }
 
 /**
@@ -451,16 +450,21 @@ bool GameIsInFront() {
  * process has the focus. It always passes the key on.
  */
 LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
-  if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
+  if (code == HC_ACTION) {
     const KBDLLHOOKSTRUCT* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-    const bool mine = g_overlay && GetForegroundWindow() == g_overlay;
-    // The overlay itself never takes the focus, but if it somehow has it, the
-    // keys should still work rather than going dead.
-    if (GameIsInFront() || mine) {
+    // L is logged whatever happens next: when it does not open the panel, the
+    // log has to say whether the key ever arrived, and why it was dropped.
+    if (key->vkCode == 'L' && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
       const bool modifier = (GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) |
                              GetAsyncKeyState(VK_SHIFT)) & 0x8000;
       const bool held = (GetAsyncKeyState(key->vkCode) & 0x8000) != 0;
-      if (!modifier && !held) HandleKey(key->vkCode);
+      const bool front = GameIsInFront();
+      char line[128] = {0};
+      wsprintfA(line, "component: L seen (front=%u modifier=%u held=%u)", front, modifier, held);
+      Log(line);
+      if (front && !modifier && !held) HandleKey(key->vkCode);
+    } else if (wParam == WM_KEYDOWN && GameIsInFront()) {
+      HandleKey(key->vkCode);
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
