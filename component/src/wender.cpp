@@ -424,6 +424,27 @@ void HandleKey(WPARAM key) {
 }
 
 /**
+ * Is the game the window in front?
+ *
+ * GetForegroundWindow is not enough on its own: the game's window can be a
+ * child of another window (Minecraft's own window has been, on Windows 11), and
+ * a tool window that floats over it does not count as the game either. So this
+ * walks up from the window in front and also accepts the game's window being an
+ * ancestor of it.
+ */
+bool GameIsInFront() {
+  if (!g_game || !IsWindow(g_game)) return false;
+  HWND front = GetForegroundWindow();
+  if (!front) return false;
+  if (front == g_game) return true;
+  for (HWND h = GetAncestor(front, GA_PARENT); h; h = GetAncestor(h, GA_PARENT)) {
+    if (h == g_game) return true;
+  }
+  // the game's window itself may sit under the one in front of it
+  return GetAncestor(g_game, GA_ROOT) == GetAncestor(front, GA_ROOT);
+}
+
+/**
  * The keys, seen from the whole desktop.
  *
  * A low-level keyboard hook is the only way to see a key while another
@@ -432,7 +453,10 @@ void HandleKey(WPARAM key) {
 LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
     const KBDLLHOOKSTRUCT* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-    if (g_game && GetForegroundWindow() == g_game) {
+    const bool mine = g_overlay && GetForegroundWindow() == g_overlay;
+    // The overlay itself never takes the focus, but if it somehow has it, the
+    // keys should still work rather than going dead.
+    if (GameIsInFront() || mine) {
       const bool modifier = (GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) |
                              GetAsyncKeyState(VK_SHIFT)) & 0x8000;
       const bool held = (GetAsyncKeyState(key->vkCode) & 0x8000) != 0;
@@ -490,9 +514,22 @@ DWORD WINAPI RunComponent(LPVOID) {
 
   g_loadedAt = GetTickCount();
 
-  // The game window is the one with the class Minecraft opens for itself.
+  // The game's window: the class Minecraft opens for itself, then a class of
+  // our own process, so a renamed or skinned game window is still found.
   g_game = FindWindowW(L"Minecraft", nullptr);
   if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
+  if (!g_game) {
+    const DWORD self = GetCurrentProcessId();
+    g_game = FindWindowExW(nullptr, nullptr, nullptr, nullptr);
+    for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
+      DWORD pid = 0;
+      GetWindowThreadProcessId(h, &pid);
+      if (pid == self && IsWindowVisible(h) && GetWindow(h, GW_OWNER) == nullptr) {
+        g_game = h;
+        break;
+      }
+    }
+  }
   Log(g_game ? "component: the game window was found" : "component: no game window yet");
 
   g_overlay = CreateWindowExW(

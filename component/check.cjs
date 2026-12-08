@@ -47,7 +47,17 @@ for (const page of ['Info', 'Modules', 'Keys']) {
 if (!/ToggleOverlay\(\)/.test(source)) problems.push('the overlay cannot be toggled');
 if (!/FormatDuration/.test(source)) problems.push('no session clock on the panel');
 if (!/SetWindowsHookExW\(WH_KEYBOARD_LL/.test(source)) problems.push('no low-level keyboard hook');
-if (!/GetForegroundWindow\(\)\s*==\s*g_game/.test(source)) problems.push('the key is not limited to the game window');
+if (!/GameIsInFront\(\)/.test(source) || !/GetAncestor\(front, GA_PARENT\)/.test(source)) {
+  problems.push('the key is not limited to the game window');
+}
+/** A key must never be swallowed: the hook always passes it on. */
+if (!/return CallNextHookEx\(nullptr, code, wParam, lParam\);/.test(source)) {
+  problems.push('the keyboard hook does not pass keys on');
+}
+/** The game window is found by class and, failing that, by our own process. */
+if (!/GetCurrentProcessId\(\)[\s\S]{0,400}GetTopWindow/.test(source)) {
+  problems.push('the game window is only looked for by class');
+}
 
 /** The overlay window: top-most, never activated, and hidden until asked for. */
 for (const style of ['WS_EX_TOPMOST', 'WS_EX_NOACTIVATE', 'WS_EX_TOOLWINDOW']) {
