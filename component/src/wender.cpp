@@ -393,6 +393,7 @@ void SelectModule(int delta) {
 void HandleKey(WPARAM key) {
   switch (key) {
     case 'L':
+      Log(g_visible ? "component: L pressed, hiding the panel" : "component: L pressed, showing the panel");
       ToggleOverlay();
       break;
     case VK_TAB:
@@ -449,9 +450,40 @@ LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
  * anything. Everything the component needs happens here instead: windows,
  * hook, pipe, message loop.
  */
+/**
+ * A line in the launcher's log, written by the component itself.
+ *
+ * OutputDebugStringW is invisible without a debug viewer, and a failure inside
+ * the game cannot be asked about afterwards - so the component writes where the
+ * launcher already looks, and the launcher shows that line.
+ */
+void Log(const char* line) {
+  char path[MAX_PATH] = {0};
+  DWORD length = GetEnvironmentVariableA("APPDATA", path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) return;
+  strcat_s(path, MAX_PATH, "\\wender-launcher\\component.log");
+
+  HANDLE file = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
+                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return;
+
+  char stamp[32] = {0};
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  wsprintfA(stamp, "%04u-%02u-%02u %02u:%02u:%02u ", now.wYear, now.wMonth, now.wDay,
+            now.wHour, now.wMinute, now.wSecond);
+
+  DWORD written = 0;
+  WriteFile(file, stamp, static_cast<DWORD>(strlen(stamp)), &written, nullptr);
+  WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
+  WriteFile(file, "\r\n", 2, &written, nullptr);
+  CloseHandle(file);
+}
+
 DWORD WINAPI RunComponent(LPVOID) {
+  Log("component: thread started");
   if (!RegisterOverlayClass()) {
-    OutputDebugStringW(L"Wender Client: could not register the panel class\n");
+    Log("component: could not register the panel class");
     return 1;
   }
 
@@ -460,25 +492,30 @@ DWORD WINAPI RunComponent(LPVOID) {
   // The game window is the one with the class Minecraft opens for itself.
   g_game = FindWindowW(L"Minecraft", nullptr);
   if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
+  Log(g_game ? "component: the game window was found" : "component: no game window yet");
 
   g_overlay = CreateWindowExW(
       WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
       kClassName, kWindowTitle, WS_POPUP,
       0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
   if (!g_overlay) {
-    OutputDebugStringW(L"Wender Client: could not create the panel window\n");
+    char why[64] = {0};
+    wsprintfA(why, "component: could not create the panel window (%lu)", GetLastError());
+    Log(why);
     return 2;
   }
+  Log("component: the panel window exists");
 
   SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
   SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
   SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
 
   HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
-  if (!hook) OutputDebugStringW(L"Wender Client: the keyboard hook was refused; L will not work\n");
+  Log(hook ? "component: the keyboard hook is in place"
+           : "component: the keyboard hook was refused; L will not work");
 
   HANDLE handshake = CreateThread(nullptr, 0, HandshakeThread, nullptr, 0, nullptr);
-  OutputDebugStringW(L"Wender Client: component thread up\n");
+  Log("component: the pipe thread is up; the panel is ready");
 
   // A message loop of its own: the game's loop is not ours to borrow.
   MSG msg;
@@ -534,7 +571,7 @@ DWORD WINAPI HandshakeThread(LPVOID) {
       DWORD read = 0;
       if (ReadFile(pipe, buffer, sizeof(buffer) - 1, &read, nullptr) && read > 0) {
         if (memcmp(buffer, kHello, sizeof(kHello) - 1) == 0) {
-          OutputDebugStringW(L"Wender Client: launcher handshake received\n");
+          Log("component: the launcher said hello; answering READY");
           ReportReady(pipe);
         } else {
           OutputDebugStringW(L"Wender Client: unexpected hello, ignored\n");

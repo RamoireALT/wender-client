@@ -122,6 +122,10 @@ function componentLogPath() {
  * shows it in the button, so a launch that takes ten seconds says what it is
  * doing instead of sitting on "Starting...".
  */
+function componentSelfLogPath() {
+  return path.join(app.getPath('appData'), 'wender-launcher', 'component.log');
+}
+
 function progress(step) {
   broadcast({ progress: step || null });
 }
@@ -132,7 +136,26 @@ function progress(step) {
  */
 function lastLogLine() {
   try {
-    const lines = fs.readFileSync(componentLogPath(), 'utf8').trim().split(/\r?\n/);
+    // The component writes its own lines (component.log) and the helper writes
+    // its steps (inject.log). Whichever spoke last is the reason.
+    const candidates = [componentLogPath(), componentSelfLogPath()];
+    let best = null;
+    let bestLine = null;
+    for (const file of candidates) {
+      try {
+        const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
+        const line = lines[lines.length - 1].trim();
+        if (!line) continue;
+        const stamp = line.split(' ')[0];
+        if (!best || stamp >= best) {
+          best = stamp;
+          bestLine = line.replace(/^\S+Z?\s+/, '');
+        }
+      } catch {
+        // that log does not exist yet
+      }
+    }
+    if (bestLine) return bestLine;
     for (let i = lines.length - 1; i >= 0; i -= 1) {
       const line = lines[i].replace(/^\S+Z\s*/, '').trim();
       if (line && !/^launcher:/.test(line)) return line;
