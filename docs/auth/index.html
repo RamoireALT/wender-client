@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wender Client — signing in</title>
+<meta name="robots" content="noindex" />
+<style>
+  :root { --bg:#0b0812; --panel:#140f21; --edge:rgba(160,107,255,.25); --text:#efeaff; --muted:#b2aac8; --accent:#a06bff; --ok:#4fd6a4; --bad:#ff7b8a; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    background: radial-gradient(90% 60% at 50% -10%, rgba(160,107,255,.22), transparent 60%), var(--bg);
+    color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .card {
+    width: min(520px, 100%); background: linear-gradient(180deg, rgba(26,19,48,.95), rgba(14,10,24,.98));
+    border: 1px solid var(--edge); border-radius: 16px; padding: 30px 28px;
+    box-shadow: 0 30px 70px rgba(5,3,10,.55); text-align: center;
+  }
+  .mark {
+    width: 52px; height: 52px; margin: 0 auto 18px; border-radius: 14px; display: grid; place-items: center;
+    font-weight: 800; font-size: 24px; color: #140f21; background: linear-gradient(160deg, #c3a2ff, var(--accent));
+    box-shadow: 0 12px 30px rgba(160,107,255,.35);
+  }
+  h1 { font-size: 21px; margin: 0 0 10px; }
+  p { color: var(--muted); margin: 0 0 18px; font-size: 15px; }
+  .state { font-weight: 650; margin: 0; }
+  .state.ok { color: var(--ok); }
+  .state.bad { color: var(--bad); }
+  .code {
+    display: inline-block; margin: 4px 0 16px; padding: 10px 16px; border-radius: 10px;
+    background: rgba(160,107,255,.14); border: 1px solid var(--edge); color: var(--text);
+    font-family: ui-monospace, Consolas, monospace; font-size: 18px; letter-spacing: .14em;
+  }
+  .hint { font-size: 13.5px; color: var(--muted); margin: 14px 0 0; }
+  .button {
+    display: inline-block; margin-top: 6px; padding: 11px 18px; border-radius: 11px; border: 0; cursor: pointer;
+    font: inherit; font-weight: 650; color: #140f21; background: linear-gradient(160deg, #c3a2ff, var(--accent));
+  }
+  .steps { text-align: left; margin: 0 0 18px; padding-left: 20px; color: var(--muted); font-size: 14px; display: grid; gap: 6px; }
+  .steps b { color: var(--text); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="mark">W</div>
+  <h1 id="title">Finishing your Discord sign-in</h1>
+  <p id="lead" class="state">Hang on a moment…</p>
+  <div id="detail"></div>
+  <p class="hint" id="hint">Keep this tab open until the launcher says it is done. It closes on its own.</p>
+  <button class="button" id="copy" hidden>Copy the code</button>
+</div>
+
+<script>
+  /*
+   * The launcher signs in with Discord using PKCE, and Discord sends the browser
+   * back here because the app has no server of its own. This page takes the code
+   * out of the address, shows it to the person, and hands it back to the launcher.
+   *
+   * How it hands it back, in order:
+   *   1. A loopback the launcher is listening on (if it is running on this PC).
+   *   2. Otherwise the code is shown, to be pasted into the launcher.
+   * The code is useless without the verifier the launcher kept, so showing it is
+   * safe; it expires in minutes and is replaced every attempt.
+   */
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  const error = params.get('error');
+  const state = params.get('state') || '';
+
+  const title = document.getElementById('title');
+  const lead = document.getElementById('lead');
+  const detail = document.getElementById('detail');
+  const hint = document.getElementById('hint');
+  const copyButton = document.getElementById('copy');
+
+  function showCode(text) {
+    const box = document.createElement('div');
+    box.className = 'code';
+    box.textContent = text;
+    detail.appendChild(box);
+    copyButton.hidden = false;
+    copyButton.onclick = () => {
+      navigator.clipboard.writeText(text).then(() => {
+        copyButton.textContent = 'Copied';
+      });
+    };
+  }
+
+  async function handBackToLauncher(value) {
+    // A launcher on this machine may be waiting on one of these ports.
+    const ports = [47615, 47616, 47617];
+    for (const port of ports) {
+      try {
+        const answer = await fetch(`http://127.0.0.1:${port}/wender/discord?code=${encodeURIComponent(value)}&state=${encodeURIComponent(state)}`, { mode: 'no-cors' });
+        void answer;
+        return true;
+      } catch {
+        // nothing listening there: try the next
+      }
+    }
+    return false;
+  }
+
+  (async function () {
+    if (error) {
+      title.textContent = 'Sign-in was cancelled';
+      lead.className = 'state bad';
+      lead.textContent = error === 'access_denied' ? 'You said no on Discord’s page.' : `Discord said: ${error}`;
+      hint.textContent = 'Go back to the launcher and press Sign in with Discord to try again.';
+      return;
+    }
+    if (!code) {
+      title.textContent = 'Nothing to sign in';
+      lead.className = 'state bad';
+      lead.textContent = 'This page needs to be opened by Discord, not by hand.';
+      hint.textContent = 'Press Sign in with Discord in the launcher.';
+      return;
+    }
+
+    lead.textContent = 'Sending the sign-in back to the launcher…';
+    const delivered = await handBackToLauncher(code);
+    if (delivered) {
+      lead.className = 'state ok';
+      lead.textContent = 'Signed in. Go back to the launcher.';
+      hint.textContent = 'This tab can be closed.';
+      return;
+    }
+
+    lead.textContent = 'Copy this code into the launcher';
+    hint.textContent = 'The launcher is not answering on this computer, so paste the code where it asks for it.';
+    showCode(code);
+  })();
+</script>
+</body>
+</html>

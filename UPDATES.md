@@ -4,6 +4,19 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.20
+
+- **Sign in with Discord.** The launcher's account is now a Discord account:
+  press the button, sign in on Discord's own page, and the launcher shows your
+  Discord name and profile picture. No password is ever seen by the launcher,
+  and nothing secret is shipped inside it (the flow is PKCE, so the app holds no
+  client secret).
+- **Join the Wender Client server** from the account panel — that is where
+  updates are posted.
+- The Microsoft account is still used for one thing: your real Minecraft skin.
+  If you signed in with Microsoft before, the gamertag stays, so the skin keeps
+  working.
+
 ## 0.1.9
 
 - **The in-game panel is real now.** Press **L** in Minecraft and a Wender Client

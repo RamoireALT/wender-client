@@ -1,11 +1,13 @@
 'use strict';
 
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
 const { createAccountStore, startSignIn, pollSignIn, xstsFor, xboxProfile, bedrockSkin, fetchSkin, isValidName } = require('./lib/account');
+const discord = require('./lib/discord');
 const bedrock = require('./lib/bedrock');
 
 // 16:9, sized so the layout has room to breathe on a 1080p screen.
@@ -222,7 +224,7 @@ async function refreshMinecraft() {
 
 // The sign-in in progress (one at a time), and the last account this launcher signed in with.
 let signIn = null; // { deviceCode, userCode, url, expiresAt, timer, cancelled }
-let savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+let savedAccount = { gamertag: null, xuid: null, refreshToken: null, discord: null };
 
 /** Read the saved account, if the last sign-in was remembered. */
 function loadSavedAccount() {
@@ -232,9 +234,11 @@ function loadSavedAccount() {
       gamertag: isValidName(raw && raw.gamertag) ? raw.gamertag : null,
       xuid: raw && raw.xuid ? String(raw.xuid) : null,
       refreshToken: raw && raw.refreshToken ? String(raw.refreshToken) : null,
+      // What Discord said about the person who signed in: id, name, avatar.
+      discord: raw && raw.discord && raw.discord.id ? raw.discord : null,
     };
   } catch {
-    savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+    savedAccount = { gamertag: null, xuid: null, refreshToken: null, discord: null };
   }
   return savedAccount;
 }
@@ -329,6 +333,12 @@ async function resumeAccount() {
  */
 async function refreshAccount() {
   const saved = loadSavedAccount();
+  // A Discord account shows the Discord name and avatar; a gamertag alone means
+  // the account was made with Microsoft, the older way.
+  if (saved.discord && saved.discord.id && !saved.gamertag) {
+    await completeDiscordSignIn(saved.discord);
+    return account;
+  }
   if (!saved.gamertag) {
     account = { signedIn: false, name: null, source: null, skin: null };
     return account;
@@ -353,6 +363,7 @@ async function refreshAccount() {
 
 function cancelSignIn() {
   if (signIn && signIn.timer) clearInterval(signIn.timer);
+  if (signIn && signIn.kind === 'discord') stopDiscordReceiver();
   signIn = null;
 }
 
@@ -360,10 +371,129 @@ function signInState() {
   if (!signIn) return { active: false };
   return {
     active: true,
+    kind: signIn.kind || 'microsoft',
     url: signIn.url,
-    code: signIn.userCode,
+    code: signIn.userCode || null,
     expiresIn: Math.max(0, Math.round((signIn.expiresAt - Date.now()) / 1000)),
   };
+}
+
+/* --------------------------------------------------------- Discord sign-in */
+
+/**
+ * A small local receiver, so the code Discord sends back lands in the launcher
+ * instead of being copied by hand.
+ *
+ * The web page in docs/auth tries these ports first; if nothing is listening
+ * (the launcher is closed, or the browser is on another machine) it shows the
+ * code for the person to paste. Either way works.
+ */
+const DISCORD_LOOPBACK_PORTS = [47615, 47616, 47617];
+let discordReceiver = null;
+
+function startDiscordReceiver() {
+  stopDiscordReceiver();
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (!url.pathname.startsWith('/wender/discord')) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Private-Network': 'true',
+    });
+    response.end();
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state') || '';
+    if (code && signIn && signIn.kind === 'discord' && (!state || state === signIn.state)) {
+      finishDiscordSignIn(code);
+    }
+  });
+  server.on('error', () => {
+    // the port is taken: the web page will offer the code instead
+  });
+  const tryPort = (index) => {
+    if (index >= DISCORD_LOOPBACK_PORTS.length) return;
+    server.listen(DISCORD_LOOPBACK_PORTS[index], '127.0.0.1', () => {
+      discordReceiver = server;
+    });
+    server.once('error', () => tryPort(index + 1));
+  };
+  tryPort(0);
+}
+
+function stopDiscordReceiver() {
+  if (discordReceiver) {
+    try {
+      discordReceiver.close();
+    } catch {
+      // already closed
+    }
+    discordReceiver = null;
+  }
+}
+
+/** Begin a Discord sign-in: the browser is opened, then the code comes back. */
+async function beginDiscordSignIn() {
+  cancelSignIn();
+  const started = discord.startSignIn();
+  if (!started.ok) return { ok: false, message: started.message };
+
+  signIn = {
+    kind: 'discord',
+    verifier: started.verifier,
+    state: started.state,
+    url: started.url,
+    expiresAt: Date.now() + 5 * 60 * 1000,
+  };
+  startDiscordReceiver();
+  broadcast({ signIn: signInState() });
+  try {
+    await shell.openExternal(started.url);
+  } catch (error) {
+    return { ok: false, message: `Could not open the browser: ${error.message}` };
+  }
+  return { ok: true };
+}
+
+/** The code is in: swap it for a token and a profile, and remember who it is. */
+async function finishDiscordSignIn(code) {
+  const current = signIn;
+  if (!current || current.kind !== 'discord') return;
+  broadcast({ signIn: { active: false, working: true } });
+  const finished = await discord.finishSignIn({ code, verifier: current.verifier });
+  cancelSignIn();
+  stopDiscordReceiver();
+
+  if (!finished.ok) {
+    broadcast({ signIn: { active: false, error: finished.message } });
+    return;
+  }
+
+  saveAccount({ discord: finished.profile });
+  await completeDiscordSignIn(finished.profile);
+  broadcast({ signIn: { active: false, done: true }, state: currentState() });
+}
+
+/**
+ * The account, as the window shows it, for a Discord sign-in: the Discord name
+ * and avatar. The Minecraft skin still comes from the Xbox account when there
+ * is one, because that is the only place a real Bedrock skin lives.
+ */
+async function completeDiscordSignIn(profile) {
+  const skin = savedAccount.gamertag ? await skinForAccount(savedAccount.gamertag, savedAccount.xuid) : { png: null };
+  account = {
+    signedIn: true,
+    name: profile.displayName,
+    source: 'discord',
+    avatar: profile.avatar,
+    skin,
+    gamertag: savedAccount.gamertag || null,
+    invite: discord.SERVER_INVITE,
+  };
+  accountStore.save({ selected: savedAccount.gamertag || null });
+  return account;
 }
 
 /**
@@ -582,6 +712,41 @@ function registerIpc() {
     if (!allowed) return { ok: false };
     shell.openExternal(target.toString());
     return { ok: true };
+  });
+
+  // Sign in with Discord: the browser opens, and the window is told when done.
+  ipcMain.handle('account:signin-discord', async () => {
+    const started = await beginDiscordSignIn();
+    return { ...started, signIn: signInState(), state: currentState() };
+  });
+
+  // The code the web page shows when it could not reach the launcher itself.
+  ipcMain.handle('account:discord-code', async (_event, code) => {
+    const text = String(code || '').trim();
+    if (!/^[A-Za-z0-9._-]{8,}$/.test(text)) return { ok: false, message: 'That does not look like a sign-in code.' };
+    if (!signIn || signIn.kind !== 'discord') return { ok: false, message: 'Start the Discord sign-in first.' };
+    await finishDiscordSignIn(text);
+    return { ok: true, state: currentState() };
+  });
+
+  // Only Discord's own sign-in page is opened for the Discord flow.
+  ipcMain.handle('shell:open-discord-signin', (_event, url) => {
+    let target;
+    try {
+      target = new URL(String(url || ''));
+    } catch {
+      return { ok: false };
+    }
+    const allowed = target.protocol === 'https:' && (target.hostname === 'discord.com' || target.hostname.endsWith('.discord.com'));
+    if (!allowed) return { ok: false };
+    shell.openExternal(target.toString());
+    return { ok: true };
+  });
+
+  // The server where updates are posted.
+  ipcMain.handle('discord:join', () => {
+    shell.openExternal(discord.SERVER_INVITE);
+    return { ok: true, url: discord.SERVER_INVITE };
   });
 
   ipcMain.handle('account:cancel', () => {

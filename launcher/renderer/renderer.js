@@ -28,6 +28,11 @@ const els = {
   open: $('signInOpen'),
   cancel: $('signInCancel'),
   error: $('signInError'),
+  // Discord: the code box for when the browser cannot reach the launcher
+  discordCodeBox: $('discordCodeBox'),
+  discordCodeInput: $('discordCodeInput'),
+  discordCodeSubmit: $('discordCodeSubmit'),
+  discordJoin: $('discordJoin'),
   // updates
   updateBar: $('updateBar'),
   updateMessage: $('updateMessage'),
@@ -154,25 +159,33 @@ function renderAccount() {
 
   if (account.signedIn && account.name && !signIn.active) {
     els.name.textContent = account.name;
-    els.source.textContent = 'Xbox';
+    els.source.textContent = account.source === 'discord' ? 'Discord' : 'Xbox';
     els.source.className = 'account-source live';
     els.name.classList.remove('muted');
-    els.hint.textContent = account.skin && account.skin.png
-      ? 'Signed in to the launcher. Your skin is the one you play with.'
-      : 'Signed in to the launcher, but the skin could not be read — check your connection, it loads next time.';
+    if (account.source === 'discord') {
+      els.hint.textContent = account.gamertag
+        ? `Signed in with Discord. Your Minecraft skin comes from ${account.gamertag}.`
+        : 'Signed in with Discord. Join the server below for updates.';
+    } else {
+      els.hint.textContent = account.skin && account.skin.png
+        ? 'Signed in to the launcher. Your skin is the one you play with.'
+        : 'Signed in to the launcher, but the skin could not be read — check your connection, it loads next time.';
+    }
     els.signOut.hidden = false;
   } else if (signIn.active) {
     els.name.textContent = account.signedIn && account.name ? account.name : 'Not signed in';
     els.source.textContent = '';
     els.source.className = 'account-source';
     els.name.classList.add('muted');
-    els.hint.textContent = 'Finish the sign-in on Microsoft\'s page.';
+    els.hint.textContent = signIn.kind === 'discord'
+      ? 'Finish signing in on Discord\'s page in your browser.'
+      : 'Finish the sign-in on Microsoft\'s page.';
     els.signOut.hidden = true;
   } else {
     els.name.textContent = 'Not signed in';
     els.source.textContent = '';
     els.source.className = 'account-source';
-    els.hint.textContent = 'Sign in with the Microsoft account you play Minecraft with.';
+    els.hint.textContent = 'Sign in with Discord — that is the launcher\'s account, and where updates are posted.';
     els.name.classList.add('muted');
     els.signOut.hidden = true;
   }
@@ -180,7 +193,14 @@ function renderAccount() {
   // Signing in is only offered when there is no account (a signed-in player
   // signs out first), and only while no sign-in is already running.
   els.signIn.hidden = Boolean(signIn.active) || Boolean(account.signedIn && account.name);
-  els.panel.hidden = !signIn.active;
+  // A Discord sign-in happens in the browser: the panel only offers a place to
+  // paste the code if the page could not reach the launcher itself.
+  const discordFlow = signIn.active && signIn.kind === 'discord';
+  els.panel.hidden = !signIn.active || discordFlow;
+  if (els.discordCodeBox) els.discordCodeBox.hidden = !discordFlow;
+  if (els.discordJoin) {
+    els.discordJoin.hidden = !(account.signedIn && account.source === 'discord');
+  }
   els.error.hidden = !signIn.error;
   els.error.textContent = signIn.error || '';
   if (signIn.active) {
@@ -200,9 +220,10 @@ async function startSignIn() {
   if (els.signIn.disabled) return;
   els.signIn.disabled = true;
   els.error.hidden = true;
-  els.signIn.textContent = 'Starting…';
+  const label = els.signIn.querySelector('span') || els.signIn;
+  label.textContent = 'Opening Discord…';
   try {
-    const result = await window.wender.signIn();
+    const result = await window.wender.signInDiscord();
     if (result && result.state) state = result.state;
     if (!result || !result.ok) {
       state = {
@@ -210,15 +231,38 @@ async function startSignIn() {
         signIn: { active: false, error: (result && result.message) || 'Could not start the sign-in. Try again.' },
       };
     } else {
-      state = { ...state, signIn: result.signIn || { active: true, code: result.code, url: result.url } };
+      state = { ...state, signIn: result.signIn || { active: true } };
     }
     renderAccount();
   } catch {
     state = { ...state, signIn: { active: false, error: 'Could not start the sign-in. Try again.' } };
     renderAccount();
   } finally {
-    els.signIn.textContent = 'Sign in with Microsoft';
+    label.textContent = 'Sign in with Discord';
     els.signIn.disabled = false;
+  }
+}
+
+// The code the browser shows, pasted into the launcher when the page could not
+// reach it directly. The same finish as the automatic path.
+async function submitDiscordCode() {
+  const code = (els.discordCodeInput.value || '').trim();
+  if (!code) return;
+  els.discordCodeSubmit.disabled = true;
+  try {
+    const result = await window.wender.submitDiscordCode(code);
+    if (result && result.state) state = result.state;
+    if (!result || !result.ok) {
+      state = {
+        ...state,
+        signIn: { active: false, error: (result && result.message) || 'That code did not work.' },
+      };
+    } else {
+      els.discordCodeInput.value = '';
+    }
+    renderAccount();
+  } finally {
+    els.discordCodeSubmit.disabled = false;
   }
 }
 
@@ -320,6 +364,14 @@ els.recheck.addEventListener('click', async () => {
 });
 
 els.signIn.addEventListener('click', startSignIn);
+
+if (els.discordCodeSubmit) els.discordCodeSubmit.addEventListener('click', submitDiscordCode);
+if (els.discordCodeInput) {
+  els.discordCodeInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') submitDiscordCode();
+  });
+}
+if (els.discordJoin) els.discordJoin.addEventListener('click', () => window.wender.joinDiscord());
 
 els.cancel.addEventListener('click', async () => {
   state = { ...state, signIn: { active: false } };

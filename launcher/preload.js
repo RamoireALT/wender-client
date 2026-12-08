@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('wender', {
   // the account: signed in to the launcher, never read off the computer
   refreshAccount: () => ipcRenderer.invoke('account:refresh'),
   signIn: () => ipcRenderer.invoke('account:signin'),
+  // Discord: the browser does the signing in, and the code comes back here
+  signInDiscord: () => ipcRenderer.invoke('account:signin-discord'),
+  submitDiscordCode: (code) => ipcRenderer.invoke('account:discord-code', code),
+  openDiscordSignIn: (url) => ipcRenderer.invoke('shell:open-discord-signin', url),
+  joinDiscord: () => ipcRenderer.invoke('discord:join'),
   cancelSignIn: () => ipcRenderer.invoke('account:cancel'),
   signOut: () => ipcRenderer.invoke('account:signout'),
   openExternal: (url) => ipcRenderer.invoke('shell:open-signin', url),
