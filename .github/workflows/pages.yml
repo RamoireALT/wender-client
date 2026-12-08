@@ -29,6 +29,15 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      # A deploy with no artifact behind it fails ("No artifacts named
+      # github-pages"), so a run that has nothing new to publish still uploads.
+      - name: Make sure there is something to publish
+        run: |
+          mkdir -p docs
+          if [ ! -f docs/index.html ]; then
+            printf '<!doctype html><meta charset="utf-8"><title>Wender Client</title><p>The site is being built.' > docs/index.html
+          fi
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
