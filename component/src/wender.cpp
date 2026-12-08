@@ -39,6 +39,9 @@ constexpr char kHello[] = "WENDER-CLIENT";
 // further down, beside the rest of the launcher link.
 void Log(const char* line);
 
+/** The game's own window, found by process (see the body further down). */
+HWND FindGameWindow();
+
 constexpr UINT_PTR kFollowTimer = 1;
 constexpr UINT kFollowIntervalMs = 250;
 constexpr UINT_PTR kClockTimer = 2;
@@ -307,9 +310,13 @@ void PaintOverlay(HWND hwnd) {
  */
 void PlaceOverlay() {
   if (!g_overlay) return;
+  // The game's window can appear after the component loads, and can be replaced
+  // when the game changes resolution: look again every time.
+  if (!g_game || !IsWindow(g_game) || !IsWindowVisible(g_game)) {
+    g_game = FindGameWindow();
+  }
   if (!g_game || !IsWindow(g_game) || !IsWindowVisible(g_game) || IsIconic(g_game)) {
     ShowWindow(g_overlay, SW_HIDE);
-    Log("component: the game window is gone or minimised; the panel is hidden");
     return;
   }
   if (!g_visible) return;
@@ -464,10 +471,32 @@ void HandleKey(WPARAM key) {
  * walks up from the window in front and also accepts the game's window being an
  * ancestor of it.
  */
+/**
+ * The game's main window.
+ *
+ * The first window of this process with a title and no owner is the game's own
+ * window: FindWindow by class is unreliable, because the class name belongs to
+ * the Store app's shell, not to Minecraft, and the game's window can be created
+ * after the component loads.
+ */
+HWND FindGameWindow() {
+  const DWORD self = GetCurrentProcessId();
+  HWND fallback = nullptr;
+  for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid != self || GetWindow(h, GW_OWNER) != nullptr) continue;
+    if (!IsWindowVisible(h)) continue;
+    if (GetWindowTextLengthW(h) > 0) return h;
+    if (!fallback) fallback = h;
+  }
+  return fallback;
+}
+
 bool GameIsInFront() {
   // The game's window in a Store app is not always the one in front: a child of
   // it can be, and the panel itself never is. So this asks the process instead:
-  // is the window in front owned by the game? (Same process, not a child of it.)
+  // is the window in front owned by the game?
   HWND front = GetForegroundWindow();
   if (!front) return false;
   DWORD owner = 0;
@@ -552,20 +581,8 @@ DWORD WINAPI RunComponent(LPVOID) {
 
   // The game's window: the class Minecraft opens for itself, then a class of
   // our own process, so a renamed or skinned game window is still found.
-  g_game = FindWindowW(L"Minecraft", nullptr);
-  if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
-  if (!g_game) {
-    const DWORD self = GetCurrentProcessId();
-    g_game = FindWindowExW(nullptr, nullptr, nullptr, nullptr);
-    for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
-      DWORD pid = 0;
-      GetWindowThreadProcessId(h, &pid);
-      if (pid == self && IsWindowVisible(h) && GetWindow(h, GW_OWNER) == nullptr) {
-        g_game = h;
-        break;
-      }
-    }
-  }
+  g_game = FindGameWindow();
+  if (!g_game) g_game = FindWindowW(L"Minecraft", nullptr);
   Log(g_game ? "component: the game window was found" : "component: no game window yet");
 
   g_overlay = CreateWindowExW(
