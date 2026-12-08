@@ -1,8 +1,8 @@
 # Wender Client in game
 
 The code the launcher loads into Minecraft when **Use Wender Client in game** is
-ticked. Today it is a proof of life: it injects, it runs inside the game's
-process, and **L** toggles an overlay.
+ticked. It runs inside the game's process and draws Wender Client's own panel
+over the game window: **L** opens and closes it.
 
 ## What it does now
 
@@ -14,12 +14,23 @@ process, and **L** toggles an overlay.
 - **L** toggles the overlay, but only while the Minecraft window is in front.
   A held key does not flicker it, and L with Ctrl/Alt/Shift held is left alone so
   game shortcuts keep working.
-- The overlay is a small top-most window of ours, placed over the game and never
-  taking its focus. It says "Wender Client — Overlay works. Press L to close it."
+- The panel is a small top-most window of ours, placed over the game and never
+  taking its focus. It follows the game window as it moves or resizes, and hides
+  itself when the game is minimised.
 
-The overlay is deliberately **not** drawn inside Minecraft's rendering: that
-needs a graphics hook, and there is nothing to draw in game yet. When there is,
-this is the file that starts drawing it.
+## What the panel shows
+
+Three pages, **Tab** changes page:
+
+| Page | What is on it |
+| --- | --- |
+| **Info** | Loaded state, how long this game has been open, whether the panel is shown, the game's process id |
+| **Modules** | A short list — Overlay, Game watch, Session clock — chosen with the arrows and switched on and off with Space |
+| **Keys** | What each key does |
+
+The panel is deliberately **not** drawn inside Minecraft's rendering: that needs
+a graphics hook, and a separate window cannot break the game's frame or crash
+it. It is also why the panel looks the same whatever the game is drawing.
 
 ## How it gets in
 
@@ -30,6 +41,11 @@ this is the file that starts drawing it.
 3. loads `Wender.dll` into it with `CreateRemoteThread(LoadLibraryW)`;
 4. says hello on the pipe and waits for the component's `READY`, then writes the
    ready file the launcher watches.
+
+Two mistakes in this path are worth remembering, because both failed silently:
+`$error` is a read-only automatic variable in PowerShell (use any other name),
+and the component's `READY` answer must end with a newline or a reader waiting
+for a line reads back an empty string.
 
 The launcher itself follows the game for as long as it is open (`tasklist`
 every 2 s), so the window always knows whether Minecraft is running, starting,

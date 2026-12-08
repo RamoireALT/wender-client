@@ -4,6 +4,25 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.9
+
+- **The in-game panel is real now.** Press **L** in Minecraft and a Wender Client
+  panel opens over the game, with three pages (**Tab** changes page):
+  - **Info** — that it is loaded, how long this game has been open, whether the
+    panel is shown, and the game's process id.
+  - **Modules** — a short list you can move through with the arrows and switch
+    on and off with Space.
+  - **Keys** — what each key does.
+  The panel follows the game window, sits over it, and never takes the focus or
+  the mouse. Every key still reaches the game: L only toggles the panel when no
+  modifier is held and only on the first press.
+- **The launcher says what it is doing while it launches.** "Starting
+  Minecraft...", then "Waiting for the game to load Wender Client...", then the
+  result — instead of one silent wait ending in a verdict.
+- **When it does not load, the launcher says why.** The helper's own last line
+  is shown in the window, so a failed launch no longer needs a trip to a log
+  file. The two "running" states now also say what to do next.
+
 ## What you do when you change something
 
 1. Make your changes and push them to `main` (that alone only builds — no release).

@@ -1,14 +1,17 @@
 /*
  * Wender Client in-game component.
  *
- * A minimal proof that the launcher can put this code inside Minecraft: it
- * runs inside the game's process, answers the launcher's handshake, and draws
- * an overlay that the L key toggles.
+ * Runs inside Minecraft's process and draws Wender Client's overlay over the
+ * game window. It does not hook, patch or read anything in the game: the
+ * overlay is a small window of our own, top-most and never focused, placed
+ * over the game's window. That is why it cannot break the game, and why it
+ * looks the same whatever the game is drawing.
  *
- * Nothing here hooks or patches the game yet. The overlay is a second, small,
- * top-most window of our own placed over the game window, so it needs no
- * access to Minecraft's rendering and cannot break it. When there is something
- * real to draw in game, this is the file that starts drawing it.
+ * Controls, while the Minecraft window is in front:
+ *   L        show / hide the overlay
+ *   Tab      next page (Info -> Modules -> Keys)
+ *   arrows   move through the list on the Modules page
+ *   Space    turn the selected module on / off
  *
  * Built by the "Build in-game component" workflow (see component/README.md).
  */
@@ -34,22 +37,180 @@ constexpr char kHello[] = "WENDER-CLIENT";
 
 constexpr UINT_PTR kFollowTimer = 1;
 constexpr UINT kFollowIntervalMs = 250;
+constexpr UINT_PTR kClockTimer = 2;
+constexpr UINT kClockIntervalMs = 1000;
 
 HINSTANCE g_instance = nullptr;
 HWND g_game = nullptr;
 HWND g_overlay = nullptr;
 bool g_visible = false;
 bool g_quit = false;
+DWORD g_loadedAt = 0;
 
-/** The size the overlay is drawn at; the game window may be any size. */
-constexpr int kOverlayW = 320;
-constexpr int kOverlayH = 96;
+/* --------------------------------------------------------------- the panel */
 
-/** The overlay's look: a dark rounded panel with a purple edge. */
-constexpr COLORREF kPanel = RGB(20, 15, 33);
+constexpr int kPanelW = 460;
+constexpr int kPanelH = 300;
+constexpr int kPad = 18;
+constexpr int kTitleBar = 46;
+
+/** The look: a dark panel, a purple edge, and two shades of text. */
+constexpr COLORREF kPanel = RGB(16, 12, 26);
+constexpr COLORREF kPanelBar = RGB(26, 19, 48);
 constexpr COLORREF kEdge = RGB(160, 107, 255);
+constexpr COLORREF kEdgeSoft = RGB(58, 44, 96);
 constexpr COLORREF kTitle = RGB(233, 226, 255);
 constexpr COLORREF kBody = RGB(178, 170, 200);
+constexpr COLORREF kAccent = RGB(195, 162, 255);
+constexpr COLORREF kOn = RGB(79, 214, 164);
+constexpr COLORREF kOff = RGB(120, 110, 145);
+
+enum Page { kPageInfo = 0, kPageModules = 1, kPageKeys = 2, kPageCount = 3 };
+
+const wchar_t* const kPageNames[kPageCount] = {L"Info", L"Modules", L"Keys"};
+
+struct Module {
+  const wchar_t* name;
+  const wchar_t* detail;
+  bool on;
+};
+
+Module g_modules[] = {
+    {L"Overlay", L"The panel you are looking at", true},
+    {L"Game watch", L"Notices when Minecraft comes to the front", true},
+    {L"Session clock", L"How long this game has been open", true},
+};
+constexpr int kModuleCount = static_cast<int>(sizeof(g_modules) / sizeof(g_modules[0]));
+
+int g_page = kPageInfo;
+int g_selected = 0;
+
+/** The font the panel is drawn in, kept between paints. */
+HFONT MakeFont(int size, bool bold) {
+  return CreateFontW(-size, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE,
+                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                     CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+void DrawTextIn(HDC dc, const wchar_t* text, RECT rect, COLORREF colour, HFONT font, UINT format) {
+  HGDIOBJ previous = SelectObject(dc, font);
+  SetTextColor(dc, colour);
+  DrawTextW(dc, text, -1, &rect, format | DT_NOPREFIX);
+  SelectObject(dc, previous);
+}
+
+/** "1:04" for a session of 64 seconds. */
+void FormatDuration(DWORD seconds, wchar_t* out, int size) {
+  wsprintfW(out, L"%lu:%02lu", seconds / 60, seconds % 60);
+}
+
+void PaintInfo(HDC dc, int left, int top, int width) {
+  HFONT label = MakeFont(13, false);
+  HFONT value = MakeFont(15, true);
+
+  DWORD session = (GetTickCount() - g_loadedAt) / 1000;
+  wchar_t sessionText[32];
+  FormatDuration(session, sessionText, 32);
+
+  wchar_t pidText[32];
+  wsprintfW(pidText, L"%lu", GetCurrentProcessId());
+
+  struct Row {
+    const wchar_t* label;
+    const wchar_t* value;
+    COLORREF colour;
+  };
+  const Row rows[] = {
+      {L"State", L"Loaded into Minecraft", kOn},
+      {L"Session", sessionText, kTitle},
+      {L"Overlay", g_visible ? L"Shown" : L"Hidden (press L)", kTitle},
+      {L"Game process", pidText, kBody},
+  };
+
+  int y = top;
+  for (const Row& row : rows) {
+    RECT labelRect = {left, y, left + 130, y + 22};
+    DrawTextIn(dc, row.label, labelRect, kBody, label, DT_LEFT | DT_SINGLELINE);
+    RECT valueRect = {left + 130, y, left + width, y + 22};
+    DrawTextIn(dc, row.value, valueRect, row.colour, value, DT_LEFT | DT_SINGLELINE);
+    y += 28;
+  }
+
+  RECT hint = {left, top + 4 * 28 + 6, left + width, top + 4 * 28 + 40};
+  DrawTextIn(dc, L"Tab changes page.  L hides this panel.", hint, kOff, label, DT_LEFT | DT_WORDBREAK);
+
+  DeleteObject(label);
+  DeleteObject(value);
+}
+
+void PaintModules(HDC dc, int left, int top, int width) {
+  HFONT label = MakeFont(13, false);
+  HFONT value = MakeFont(14, true);
+  HFONT detail = MakeFont(12, false);
+
+  int y = top;
+  for (int i = 0; i < kModuleCount; i += 1) {
+    const bool selected = i == g_selected;
+    if (selected) {
+      RECT row = {left - 8, y - 3, left + width + 8, y + 40};
+      HBRUSH brush = CreateSolidBrush(RGB(32, 24, 56));
+      FillRect(dc, &row, brush);
+      DeleteObject(brush);
+    }
+
+    wchar_t state[16];
+    wsprintfW(state, L"%s", g_modules[i].on ? L"ON" : L"OFF");
+    RECT stateRect = {left, y + 2, left + 44, y + 22};
+    DrawTextIn(dc, state, stateRect, g_modules[i].on ? kOn : kOff, value, DT_LEFT | DT_SINGLELINE);
+
+    RECT nameRect = {left + 52, y, left + width, y + 22};
+    DrawTextIn(dc, g_modules[i].name, nameRect, selected ? kTitle : kBody, value, DT_LEFT | DT_SINGLELINE);
+
+    RECT detailRect = {left + 52, y + 20, left + width, y + 40};
+    DrawTextIn(dc, g_modules[i].detail, detailRect, kOff, detail, DT_LEFT | DT_SINGLELINE);
+
+    y += 48;
+  }
+
+  RECT hint = {left, y + 2, left + width, y + 40};
+  DrawTextIn(dc, L"Up / Down to choose, Space to switch on or off.", hint, kOff, label, DT_LEFT | DT_WORDBREAK);
+
+  DeleteObject(label);
+  DeleteObject(value);
+  DeleteObject(detail);
+}
+
+void PaintKeys(HDC dc, int left, int top, int width) {
+  HFONT label = MakeFont(13, false);
+  HFONT value = MakeFont(14, true);
+
+  struct Row {
+    const wchar_t* key;
+    const wchar_t* what;
+  };
+  const Row rows[] = {
+      {L"L", L"Show or hide this panel"},
+      {L"Tab", L"Next page"},
+      {L"Up / Down", L"Move through the modules"},
+      {L"Space", L"Switch the chosen module on or off"},
+  };
+
+  int y = top;
+  for (const Row& row : rows) {
+    RECT keyRect = {left, y, left + 110, y + 22};
+    DrawTextIn(dc, row.key, keyRect, kAccent, value, DT_LEFT | DT_SINGLELINE);
+    RECT whatRect = {left + 120, y, left + width, y + 22};
+    DrawTextIn(dc, row.what, whatRect, kBody, label, DT_LEFT | DT_SINGLELINE);
+    y += 30;
+  }
+
+  RECT hint = {left, y + 4, left + width, y + 44};
+  DrawTextIn(dc, L"These keys only act while Minecraft is the window in front.", hint, kOff, label,
+             DT_LEFT | DT_WORDBREAK);
+
+  DeleteObject(label);
+  DeleteObject(value);
+}
 
 void PaintOverlay(HWND hwnd) {
   PAINTSTRUCT ps;
@@ -57,43 +218,79 @@ void PaintOverlay(HWND hwnd) {
 
   // A memory DC keeps the panel from flickering while it follows the game.
   HDC buffer = CreateCompatibleDC(dc);
-  HBITMAP bitmap = CreateCompatibleBitmap(dc, kOverlayW, kOverlayH);
-  HGDIOBJ previous = SelectObject(buffer, bitmap);
+  HBITMAP bitmap = CreateCompatibleBitmap(dc, kPanelW, kPanelH);
+  HGDIOBJ previousBitmap = SelectObject(buffer, bitmap);
 
   HBRUSH panel = CreateSolidBrush(kPanel);
-  RECT all = {0, 0, kOverlayW, kOverlayH};
+  RECT all = {0, 0, kPanelW, kPanelH};
   FillRect(buffer, &all, panel);
   DeleteObject(panel);
 
+  // the title bar
+  HBRUSH bar = CreateSolidBrush(kPanelBar);
+  RECT barRect = {0, 0, kPanelW, kTitleBar};
+  FillRect(buffer, &barRect, bar);
+  DeleteObject(bar);
+
   // the purple edge, drawn as a frame just inside the window
   HPEN edge = CreatePen(PS_SOLID, 2, kEdge);
-  HGDIOBJ oldPen = SelectObject(buffer, edge);
-  HGDIOBJ oldBrush = SelectObject(buffer, GetStockObject(NULL_BRUSH));
-  Rectangle(buffer, 1, 1, kOverlayW - 1, kOverlayH - 1);
-  SelectObject(buffer, oldBrush);
-  SelectObject(buffer, oldPen);
+  HGDIOBJ previousPen = SelectObject(buffer, edge);
+  HGDIOBJ previousBrush = SelectObject(buffer, GetStockObject(NULL_BRUSH));
+  Rectangle(buffer, 1, 1, kPanelW - 1, kPanelH - 1);
+  SelectObject(buffer, previousBrush);
+  SelectObject(buffer, previousPen);
   DeleteObject(edge);
+
+  // a soft line under the title bar
+  HPEN soft = CreatePen(PS_SOLID, 1, kEdgeSoft);
+  previousPen = SelectObject(buffer, soft);
+  MoveToEx(buffer, 1, kTitleBar, nullptr);
+  LineTo(buffer, kPanelW - 1, kTitleBar);
+  SelectObject(buffer, previousPen);
+  DeleteObject(soft);
 
   SetBkMode(buffer, TRANSPARENT);
 
-  HFONT title = CreateFontW(-20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                            CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-  HGDIOBJ oldFont = SelectObject(buffer, title);
-  SetTextColor(buffer, kTitle);
-  RECT titleRect = {16, 14, kOverlayW - 16, 44};
-  DrawTextW(buffer, L"Wender Client", -1, &titleRect, DT_LEFT | DT_SINGLELINE);
+  HFONT brand = MakeFont(20, true);
+  HFONT tab = MakeFont(13, true);
+  HFONT tabIdle = MakeFont(13, false);
 
-  SetTextColor(buffer, kBody);
-  RECT bodyRect = {16, 46, kOverlayW - 16, kOverlayH - 12};
-  DrawTextW(buffer, L"Overlay works. Press L to close it.", -1, &bodyRect,
-            DT_LEFT | DT_WORDBREAK);
+  RECT brandRect = {kPad, 12, kPanelW - 150, 38};
+  DrawTextIn(buffer, L"Wender Client", brandRect, kTitle, brand, DT_LEFT | DT_SINGLELINE);
 
-  SelectObject(buffer, oldFont);
-  DeleteObject(title);
+  // page tabs, right-aligned in the title bar
+  int tabX = kPanelW - kPad;
+  for (int i = kPageCount - 1; i >= 0; i -= 1) {
+    const int width = 58;
+    tabX -= width;
+    RECT tabRect = {tabX, 14, tabX + width, 36};
+    DrawTextIn(buffer, kPageNames[i], tabRect, i == g_page ? kAccent : kOff,
+               i == g_page ? tab : tabIdle, DT_RIGHT | DT_SINGLELINE);
+  }
 
-  BitBlt(dc, 0, 0, kOverlayW, kOverlayH, buffer, 0, 0, SRCCOPY);
-  SelectObject(buffer, previous);
+  const int left = kPad + 8;
+  const int top = kTitleBar + 16;
+  const int width = kPanelW - 2 * (kPad + 8);
+
+  switch (g_page) {
+    case kPageModules:
+      PaintModules(buffer, left, top, width);
+      break;
+    case kPageKeys:
+      PaintKeys(buffer, left, top, width);
+      break;
+    case kPageInfo:
+    default:
+      PaintInfo(buffer, left, top, width);
+      break;
+  }
+
+  DeleteObject(brand);
+  DeleteObject(tab);
+  DeleteObject(tabIdle);
+
+  BitBlt(dc, 0, 0, kPanelW, kPanelH, buffer, 0, 0, SRCCOPY);
+  SelectObject(buffer, previousBitmap);
   DeleteObject(bitmap);
   DeleteDC(buffer);
   EndPaint(hwnd, &ps);
@@ -118,10 +315,10 @@ void PlaceOverlay() {
   ClientToScreen(g_game, &topLeft);
   const int gameW = game.right - game.left;
 
-  const int x = topLeft.x + (gameW - kOverlayW) / 2;
-  const int y = topLeft.y + 40;
+  const int x = topLeft.x + (gameW - kPanelW) / 2;
+  const int y = topLeft.y + 60;
 
-  SetWindowPos(g_overlay, nullptr, x, y, kOverlayW, kOverlayH,
+  SetWindowPos(g_overlay, nullptr, x, y, kPanelW, kPanelH,
                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(g_overlay, nullptr, FALSE);
 }
@@ -146,6 +343,12 @@ LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
         PlaceOverlay();
         return 0;
       }
+      if (wParam == kClockTimer) {
+        // the session clock and the game's front-ness are the two things that
+        // change on their own; repaint only while the panel is on screen
+        if (g_visible) InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+      }
       break;
     case WM_DESTROY:
       g_overlay = nullptr;
@@ -166,28 +369,73 @@ bool RegisterOverlayClass() {
   return RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
 }
 
+/* ------------------------------------------------------------ the keyboard */
+
+void NextPage() { g_page = (g_page + 1) % kPageCount; }
+
+void SelectModule(int delta) {
+  g_selected = (g_selected + delta + kModuleCount) % kModuleCount;
+}
+
 /**
- * The L key, seen from the whole desktop.
+ * One key press, already known to be aimed at the game.
+ *
+ * Every key passes through to the game untouched - this never swallows one -
+ * so pressing L still types an L in chat. Only a key with no modifier held,
+ * and only the first press of it (not the auto-repeat of a held key), does
+ * something here.
+ */
+void HandleKey(WPARAM key) {
+  switch (key) {
+    case 'L':
+      ToggleOverlay();
+      break;
+    case VK_TAB:
+      if (g_visible) NextPage();
+      break;
+    case VK_UP:
+      if (g_visible && g_page == kPageModules) SelectModule(-1);
+      break;
+    case VK_DOWN:
+      if (g_visible && g_page == kPageModules) SelectModule(1);
+      break;
+    case VK_SPACE:
+      if (g_visible && g_page == kPageModules) {
+        g_modules[g_selected].on = !g_modules[g_selected].on;
+        // "Overlay" is the panel itself: switching it off hides the panel,
+        // which is the same as pressing L
+        if (g_selected == 0 && !g_modules[0].on) {
+          g_visible = false;
+          if (g_overlay) ShowWindow(g_overlay, SW_HIDE);
+        }
+      }
+      break;
+    default:
+      return;
+  }
+  if (g_overlay) InvalidateRect(g_overlay, nullptr, FALSE);
+}
+
+/**
+ * The keys, seen from the whole desktop.
  *
  * A low-level keyboard hook is the only way to see a key while another
- * process has the focus. It never swallows the key (it always passes it on),
- * and it only reacts while the game window is in front.
+ * process has the focus. It always passes the key on.
  */
 LRESULT CALLBACK KeyProc(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)) {
     const KBDLLHOOKSTRUCT* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-    if (key->vkCode == 'L' && g_game && GetForegroundWindow() == g_game) {
-      // ignore L while a modifier is held, so a game shortcut (Ctrl+L and so
-      // on) still does its own thing, and only act on a real key-down, not on
-      // the auto-repeat a held key sends
+    if (g_game && GetForegroundWindow() == g_game) {
       const bool modifier = (GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) |
                              GetAsyncKeyState(VK_SHIFT)) & 0x8000;
-      const bool held = (GetAsyncKeyState('L') & 0x8000) != 0;
-      if (!modifier && !held) ToggleOverlay();
+      const bool held = (GetAsyncKeyState(key->vkCode) & 0x8000) != 0;
+      if (!modifier && !held) HandleKey(key->vkCode);
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
 }
+
+/* ------------------------------------------------------------- the launcher */
 
 /** One line to the launcher: the game has started and the overlay is ready. */
 void ReportReady(HANDLE pipe) {
@@ -202,9 +450,8 @@ void ReportReady(HANDLE pipe) {
 /**
  * The launcher says hello on this pipe once it has started the game.
  *
- * The launcher may connect before the game's process is ours to write to, so
- * this pipe waits for it and answers. The answer is how the launcher knows the
- * game is up with Wender Client inside it, rather than guessing from a timer.
+ * The launcher may knock more than once while it decides, so this serves each
+ * knock: wait for a client, read the hello, answer once, let go.
  */
 DWORD WINAPI HandshakeThread(LPVOID) {
   for (;;) {
@@ -219,8 +466,6 @@ DWORD WINAPI HandshakeThread(LPVOID) {
       continue;
     }
 
-    // Wait for a client to arrive, then answer once. The launcher may knock
-    // more than once while it decides, so the loop serves each knock.
     if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
       char buffer[64] = {0};
       DWORD read = 0;
@@ -247,6 +492,8 @@ DWORD WINAPI HandshakeThread(LPVOID) {
 extern "C" __declspec(dllexport) DWORD WINAPI WenderInit(LPVOID) {
   if (!RegisterOverlayClass()) return 1;
 
+  g_loadedAt = GetTickCount();
+
   // The game window is the one with the class Minecraft opens for itself.
   g_game = FindWindowW(L"Minecraft", nullptr);
   if (!g_game) g_game = FindWindowW(L"ApplicationFrameWindow", nullptr);
@@ -254,11 +501,12 @@ extern "C" __declspec(dllexport) DWORD WINAPI WenderInit(LPVOID) {
   g_overlay = CreateWindowExW(
       WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
       kClassName, kWindowTitle, WS_POPUP,
-      0, 0, kOverlayW, kOverlayH, nullptr, nullptr, g_instance, nullptr);
+      0, 0, kPanelW, kPanelH, nullptr, nullptr, g_instance, nullptr);
   if (!g_overlay) return 2;
 
-  SetLayeredWindowAttributes(g_overlay, 0, 236, LWA_ALPHA);
+  SetLayeredWindowAttributes(g_overlay, 0, 240, LWA_ALPHA);
   SetTimer(g_overlay, kFollowTimer, kFollowIntervalMs, nullptr);
+  SetTimer(g_overlay, kClockTimer, kClockIntervalMs, nullptr);
 
   HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyProc, g_instance, 0);
   if (!hook) return 3;

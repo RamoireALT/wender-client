@@ -117,6 +117,32 @@ function componentLogPath() {
   return path.join(app.getPath('userData'), 'inject.log');
 }
 
+/**
+ * A line of progress for the window while a launch is under way. The window
+ * shows it in the button, so a launch that takes ten seconds says what it is
+ * doing instead of sitting on "Starting...".
+ */
+function progress(step) {
+  broadcast({ progress: step || null });
+}
+
+/**
+ * The last thing the helper wrote. When a launch does not attach, this is the
+ * reason, and showing it beats asking the user to go and find a log file.
+ */
+function lastLogLine() {
+  try {
+    const lines = fs.readFileSync(componentLogPath(), 'utf8').trim().split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i].replace(/^\S+Z\s*/, '').trim();
+      if (line && !/^launcher:/.test(line)) return line;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // Written by the helper the moment the component answers: proof the game is up
 // with Wender Client in it.
 function componentReadyPath() {
@@ -644,6 +670,9 @@ function registerIpc() {
         }
 
         setGame({ running: false, starting: true, attached: false });
+        // The window says where the launch is, step by step, instead of one
+        // silent minute that ends in a verdict.
+        progress('Starting Minecraft...');
         const result = await bedrock.launchWithComponent({
           dllPath: dll,
           scriptPath: componentScriptPath(),
@@ -656,9 +685,11 @@ function registerIpc() {
 
         if (!result.started) {
           setGame({ running: false, starting: false, attached: false });
+          progress(null);
           notes.push('Wender Client in game: the launcher could not start Minecraft with the component.');
           return { ok: false, message: 'Could not start Minecraft', notes };
         }
+        progress('Waiting for the game to load Wender Client...');
 
         // Wait for the component's own answer before saying it is in game.
         //
@@ -670,19 +701,33 @@ function registerIpc() {
         const ready = await waitForGameReady(componentReadyPath(), 25000);
         const runningNow = await bedrock.isGameRunning();
         setGame({ running: runningNow, starting: false, attached: ready && runningNow });
+        progress(null);
 
-        notes.push(
-          ready
-            ? 'Wender Client is in the game — press L in game to toggle the overlay.'
-            : 'Minecraft started, but Wender Client did not answer. The reason is in Wender Client/data/inject.log.',
-        );
+        // Say what actually happened, and when it did not work, say why: the
+        // helper's own last line is the reason, and it is right there in the log.
+        if (ready) {
+          notes.push('Wender Client is in the game — press L in game to toggle the overlay.');
+        } else if (!runningNow) {
+          notes.push('Minecraft did not start. The helper log says why (see the note below).');
+        } else {
+          notes.push('Minecraft started, but Wender Client did not load into it.');
+        }
+        if (!ready) {
+          const reason = lastLogLine();
+          if (reason) notes.push(`Helper log: ${reason}`);
+        }
+
         if (settings.closeOnLaunch) {
           setTimeout(() => app.quit(), 1500);
         }
         return {
           ok: true,
           attached: ready,
-          message: ready ? 'Minecraft is running with Wender Client' : 'Minecraft is starting',
+          message: ready
+            ? 'Minecraft is running with Wender Client'
+            : runningNow
+              ? 'Minecraft is running without Wender Client'
+              : 'Minecraft did not start',
           notes,
         };
       }

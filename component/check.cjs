@@ -22,7 +22,16 @@ if (!/BOOL\s+APIENTRY\s+DllMain/.test(source) || !/CreateThread\([^)]*WenderInit
 }
 
 /** The key the overlay toggles on, and the check that the game is in front. */
-if (!/vkCode\s*==\s*'L'/.test(source)) problems.push("the L key is not watched");
+// the L key is the toggle, wherever the panel's own key table is written
+if (!/case 'L':/.test(source) && !/vkCode\s*==\s*'L'/.test(source)) {
+  problems.push('the L key is not watched');
+}
+/** The panel's own pages: the launcher's text says what the keys do. */
+for (const page of ['Info', 'Modules', 'Keys']) {
+  if (!source.includes(`L"${page}"`)) problems.push(`the overlay has no ${page} page`);
+}
+if (!/ToggleOverlay\(\)/.test(source)) problems.push('the overlay cannot be toggled');
+if (!/FormatDuration/.test(source)) problems.push('no session clock on the panel');
 if (!/SetWindowsHookExW\(WH_KEYBOARD_LL/.test(source)) problems.push('no low-level keyboard hook');
 if (!/GetForegroundWindow\(\)\s*==\s*g_game/.test(source)) problems.push('the key is not limited to the game window');
 

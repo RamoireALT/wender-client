@@ -95,8 +95,8 @@ function renderStatus(next) {
   if (game.running) {
     els.dot.className = game.attached ? 'dot ok' : 'dot busy';
     els.statusText.textContent = game.attached
-      ? 'Minecraft is running — Wender Client is in game'
-      : 'Minecraft is running (launched without Wender Client)';
+      ? 'Minecraft is running — Wender Client is in game. Press L in game for the panel.'
+      : 'Minecraft is running without Wender Client — restart it from here to load it';
     els.launchLabel.textContent = game.attached ? 'Minecraft is running' : 'Restart with Wender Client';
     return;
   }
@@ -270,6 +270,18 @@ window.wender.onUpdate(renderUpdate);
 // Sign-in progress, and a finished sign-in, arrive as patches from the main process.
 window.wender.onPatch((patch) => {
   if (!patch) return;
+  // A launch in progress says what it is doing: shown in the button, and the
+  // message line keeps the reason from the last attempt out of the way.
+  if (patch.progress) {
+    els.launchLabel.textContent = patch.progress;
+    els.launch.disabled = true;
+    return;
+  }
+  if (patch.progress === null) {
+    // the launch is past its steps; the result message takes over from here
+    els.launchLabel.textContent = launching ? 'Finishing...' : IDLE_LABEL;
+    return;
+  }
   if (patch.state) {
     state = patch.state;
     renderStatus(state);
