@@ -26,6 +26,10 @@ const os = require('os');
 const path = require('path');
 
 const PIPE_COUNT = 10; // discord-ipc-0 .. discord-ipc-9
+// Discord draws its "?" placeholder for an asset key the app does not have, so
+// the card asks for no pictures until they are uploaded in the Discord app.
+// Set WENDER_RPC_ART=1 to send the keys anyway.
+const SHOW_ART = process.env.WENDER_RPC_ART === '1';
 const CONNECT_TIMEOUT = 3000;
 const HEARTBEAT_EVERY = 30000;
 
@@ -260,15 +264,18 @@ function activityFor(view) {
     // what the player is doing, and where: the two lines of the card
     details: game && game.attached ? 'Playing with Wender Client' : game && game.running ? 'In Minecraft' : 'In the launcher',
     state: who ? `Signed in as ${who}` : 'Not signed in',
-    assets: {
-      // 'logo' is the asset key in the Discord app (Rich Presence > Art Assets);
-      // the app id in the launcher's sign-in is that same app, so its art is here
-      large_image: 'logo',
-      large_text: `Wender Client v${version || ''}`.trim(),
-      // the small badge in the corner: the server's own picture, if the app has one
-      small_image: 'discord',
-      small_text: 'Join the Wender Client Discord',
-    },
+    // No pictures until the app has them in Discord. A key that is not in the
+    // app's Rich Presence Art Assets shows Discord's own "?" placeholder, which
+    // looks worse than no picture at all; upload `logo` (and optionally
+    // `discord` for the corner badge) and this comes back.
+    assets: SHOW_ART
+      ? {
+        large_image: 'logo',
+        large_text: `Wender Client v${version || ''}`.trim(),
+        small_image: 'discord',
+        small_text: 'Join the Wender Client Discord',
+      }
+      : { large_text: `Wender Client v${version || ''}`.trim() },
     instance: false,
   };
 

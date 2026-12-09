@@ -4,6 +4,16 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.4
+
+- **The "?" on the Discord card is gone.** Discord draws a question-mark box
+  for an art key the app does not have, and the card was asking for `logo` and
+  `discord` before they were uploaded. The card now asks for no pictures at
+  all: it reads "Playing - Wender Client", the line of what you are doing, who
+  is signed in, the clock, and the **Join the Discord** button.
+- When the art is in the Discord app's Rich Presence Art Assets, set
+  `WENDER_RPC_ART=1` for the launcher and the pictures come back.
+
 ## 1.0.3
 
 - **The newest Wender Client DLL.** The launcher ships the new build
