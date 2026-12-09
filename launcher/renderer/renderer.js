@@ -9,6 +9,7 @@ const els = {
   useInGame: $('useInGame'),
   closeOnLaunch: $('closeOnLaunch'),
   richPresence: $('richPresence'),
+  loadAtMenu: $('loadAtMenu'),
   launch: $('launchBtn'),
   launchLabel: document.querySelector('.launch-label'),
   message: $('message'),
@@ -402,6 +403,7 @@ async function init() {
   els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   els.richPresence.checked = state.settings.richPresence;
+  els.loadAtMenu.checked = state.settings.loadAtMenu;
   renderStatus(state);
   renderUpdate(state.update);
   setStage(state.account && state.account.signedIn ? 'loading' : 'empty');
@@ -442,14 +444,16 @@ async function persist() {
     useInGame: els.useInGame.checked,
     closeOnLaunch: els.closeOnLaunch.checked,
     richPresence: els.richPresence.checked,
+    loadAtMenu: els.loadAtMenu.checked,
   });
   els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
   els.richPresence.checked = state.settings.richPresence;
+  els.loadAtMenu.checked = state.settings.loadAtMenu;
   return state;
 }
 
-for (const el of [els.useInGame, els.closeOnLaunch, els.richPresence]) {
+for (const el of [els.useInGame, els.closeOnLaunch, els.richPresence, els.loadAtMenu]) {
   el.addEventListener('change', () => { persist(); });
 }
 

@@ -12,6 +12,9 @@ const DEFAULTS = Object.freeze({
   // show Minecraft in the player's Discord profile while Wender Client is
   // loaded into it (the card comes from the launcher, not from the DLL)
   richPresence: true,
+  // load the client once the game is up instead of during its start-up: the
+  // hook taken mid-start-up is what stops some PCs on a white screen
+  loadAtMenu: true,
 });
 
 /**
@@ -26,6 +29,7 @@ function sanitize(input) {
   if (typeof src.useInGame === 'boolean') out.useInGame = src.useInGame;
   if (typeof src.closeOnLaunch === 'boolean') out.closeOnLaunch = src.closeOnLaunch;
   if (typeof src.richPresence === 'boolean') out.richPresence = src.richPresence;
+  if (typeof src.loadAtMenu === 'boolean') out.loadAtMenu = src.loadAtMenu;
 
   return out;
 }

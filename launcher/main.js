@@ -973,6 +973,7 @@ function registerIpc() {
           scriptPath: componentScriptPath(),
           logPath: componentLogPath(),
           readyPath: componentReadyPath(),
+          waitForWindow: sanitize(configStore.load()).loadAtMenu,
           args: [
             '-PackageName', minecraft.familyName ? `${minecraft.familyName}!App` : 'Microsoft.MinecraftUWP_8wekyb3d8bbwe!App',
           ],

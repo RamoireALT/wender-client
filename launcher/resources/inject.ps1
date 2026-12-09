@@ -19,7 +19,12 @@ param(
   # 1 when the DLL answers on the launcher's pipe, 0 when it does not.
   # The shipped client (WenderClient.dll) has no pipe: it draws its own overlay
   # and says nothing, so asking it would only ever time out.
-  [string]$ExpectHandshake = '1'
+  [string]$ExpectHandshake = '1',
+  # 1 when the client is to be loaded only once the game is up (its window is
+  # there), 0 when it is loaded as soon as the process exists. Loading during
+  # the game's start-up is what makes some PCs stop on a white screen, because
+  # the client hooks the renderer while the game is still building it.
+  [string]$WaitForWindow = '1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +96,35 @@ public static class WenderInjector
             catch { pid = p.Id; }
         }
         return pid;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+
+    /// <summary>
+    /// Has the game drawn a real window yet? The process exists long before
+    /// this is true: Minecraft's window appears with the splash and only grows
+    /// to the game's size once it has started. A visible window bigger than the
+    /// splash is the game being up.
+    /// </summary>
+    public static bool WindowIsUp(int pid)
+    {
+        Process p;
+        try { p = Process.GetProcessById(pid); } catch { return false; }
+        IntPtr hwnd = p.MainWindowHandle;
+        if (hwnd == IntPtr.Zero) return false;
+        if (!IsWindowVisible(hwnd)) return false;
+        RECT r;
+        if (!GetWindowRect(hwnd, out r)) return false;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        // the splash is small; the game's own window is at least this big
+        return w >= 640 && h >= 360;
     }
 
     public static string Inject(int pid, string dllPath)
@@ -168,7 +202,28 @@ if ($pidGame -eq 0) {
   exit 4
 }
 
-Write-Log "game process $pidGame found; loading the component"
+Write-Log "game process $pidGame found"
+
+if ($WaitForWindow -eq '1') {
+  # The game builds its renderer and its first frames during start-up. A hook
+  # taken then can be drawn before the frame is ready - the game stops on a
+  # white screen - so the client is loaded once the window is really up.
+  Write-Log 'waiting for the game window before loading the component'
+  $windowDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $windowDeadline) {
+    if ([WenderInjector]::WindowIsUp($pidGame)) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  if (-not [WenderInjector]::WindowIsUp($pidGame)) {
+    Write-Log "the game window did not appear within $TimeoutSeconds s; loading anyway"
+  } else {
+    # one more moment, so the frame that follows the window is already drawn
+    Start-Sleep -Milliseconds 1500
+    Write-Log 'game window is up; loading the component'
+  }
+}
+
+Write-Log 'loading the component'
 
 # the game is still loading its own DLLs at this point; a retry costs nothing
 $attempt = 0

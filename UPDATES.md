@@ -4,6 +4,20 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.5
+
+- **The client loads once the game is up, not during its start-up.** The helper
+  now waits until Minecraft's own window is really there (visible, and bigger
+  than the splash) plus a moment, and only then loads Wender Client. Hooking the
+  renderer while the game is still building it is what stops some PCs on a white
+  screen; loading after the game's frame exists avoids that.
+- **An option for it**: "Load the client once the game is up" in Options, on by
+  default. Turn it off to load the client as soon as the game's process exists
+  (the old behaviour), for a PC where waiting does not help.
+- The launcher's inject log now says which timing it used, and the helper logs
+  "waiting for the game window" / "game window is up" so a launch that hangs is
+  visible line by line.
+
 ## 1.0.4
 
 - **The "?" on the Discord card is gone.** Discord draws a question-mark box

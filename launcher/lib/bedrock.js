@@ -297,7 +297,7 @@ function speaksHandshake(dllPath) {
  * loaded: the launcher watches it instead of guessing when the game is up.
  * Resolves { started, readyPath, log } or { started: false, error }.
  */
-async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, args }) {
+async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, args, waitForWindow = true }) {
   // The helper writes its own lines to this same file, so each line is
   // appended: rewriting the file from here would wipe the helper's log and the
   // very reason a launch failed would be gone.
@@ -310,6 +310,7 @@ async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, ar
   };
 
   write(`component: ${dllPath}`);
+  write(`load timing: ${waitForWindow ? 'once the game window is up' : 'as soon as the game starts'}`);
   write(`launching: minecraft: ${args.join(' ')}`.trim());
 
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -317,7 +318,10 @@ async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, ar
     powershell,
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath,
       '-DllPath', dllPath, '-LogPath', logPath, '-ReadyPath', readyPath || logPath + '.ready',
-      '-ExpectHandshake', speaksHandshake(dllPath) ? '1' : '0', ...args],
+      '-ExpectHandshake', speaksHandshake(dllPath) ? '1' : '0',
+      // 1: the client is loaded once the game's window is up, not during its
+      // start-up (see inject.ps1); 0: as soon as the process exists
+      '-WaitForWindow', waitForWindow ? '1' : '0', ...args],
     { windowsHide: true },
     (error) => {
       if (error) write(`the helper reported: ${error.message}`);
