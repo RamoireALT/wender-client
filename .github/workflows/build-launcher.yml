@@ -6,6 +6,8 @@ on:
     paths:
       - 'launcher/**'
       - 'addon/**'
+      # the client DLL the launcher ships and injects
+      - 'component/vendor/**'
       - '.github/workflows/build-launcher.yml'
     tags: ['v*']
   workflow_dispatch:

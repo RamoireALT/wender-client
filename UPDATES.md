@@ -4,6 +4,22 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.25
+
+- **Wender Client's own client is now the in-game overlay.** The DLL you built
+  (`WenderClient.dll`) ships inside the launcher and is loaded into Minecraft
+  when **Use Wender Client in game** is ticked, so the game gets the real
+  client: its menu with the **HUD Editor**, **Install resource pack**, the
+  open/close key you can rebind, and **Unload client**. The old proof-of-panel
+  overlay is no longer used.
+- The launcher no longer waits for the old overlay's answer on its pipe: your
+  client draws its own menu and has nothing to say on it, so the launcher now
+  treats a loaded DLL as ready instead of timing out on a handshake that would
+  never come.
+- The client's own log is `%APPDATA%\WenderClient\log.txt`, and its settings
+  and layout are saved in `%APPDATA%\WenderClient\config.ini` and
+  `imgui.ini` beside it.
+
 ## 0.1.24
 
 - **Fixed: "Your profile picture could not be loaded" when the picture was

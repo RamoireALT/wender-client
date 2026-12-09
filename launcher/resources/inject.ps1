@@ -15,7 +15,11 @@ param(
   [Parameter(Mandatory = $true)][string]$LogPath,
   [string]$ReadyPath = '',
   [string]$PackageName = 'Microsoft.MinecraftUWP_8wekyb3d8bbwe',
-  [int]$TimeoutSeconds = 45
+  [int]$TimeoutSeconds = 45,
+  # 1 when the DLL answers on the launcher's pipe, 0 when it does not.
+  # The shipped client (WenderClient.dll) has no pipe: it draws its own overlay
+  # and says nothing, so asking it would only ever time out.
+  [string]$ExpectHandshake = '1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -183,6 +187,18 @@ while ($attempt -lt 6) {
 if ($injectError) {
   Write-Log 'the component was not loaded'
   exit 5
+}
+
+if ($ExpectHandshake -ne '1') {
+  # The shipped client draws its own overlay and has no pipe to answer on.
+  # Loaded is as much as this DLL will ever tell us, and it is enough.
+  Write-Log 'component loaded (no handshake: this DLL draws its own overlay)'
+  if ($ReadyPath) {
+    Set-Content -LiteralPath $ReadyPath -Value (Get-Date).ToUniversalTime().ToString('o') -Encoding UTF8
+    Write-Log "ready marker written: $ReadyPath"
+  }
+  Write-Log 'component ready; press L in game to toggle the menu'
+  exit 0
 }
 
 # Say it only when the component itself answers: the DLL writes READY to the

@@ -1,8 +1,23 @@
 # Wender Client in game
 
 The code the launcher loads into Minecraft when **Use Wender Client in game** is
-ticked. It runs inside the game's process and draws Wender Client's own panel
-over the game window: **L** opens and closes it.
+ticked. It runs inside the game's process and draws Wender Client's own menu
+over the game window.
+
+Two things live here:
+
+| What | Where | Injected |
+| --- | --- | --- |
+| **The client** — the real in-game menu (HUD Editor, resource pack, rebindable key) | `vendor/WenderClient.dll` | always, it is the one the launcher ships |
+| The older proof-of-panel overlay, kept as a fallback | `src/wender.cpp` → `build/Wender.dll` | only if the client DLL is missing |
+
+The client draws its own menu and has no pipe to answer on, so the launcher
+treats a loaded client as ready. Its own log is
+`%APPDATA%\WenderClient\log.txt`, and its settings and layout are
+`config.ini` and `imgui.ini` beside that log.
+
+The rest of this file describes the older overlay, which is still built and
+still works the same way.
 
 ## What it does now
 

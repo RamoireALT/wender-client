@@ -136,10 +136,44 @@ if (fs.existsSync(dll)) {
   console.log('build/Wender.dll not here yet - run the "Build in-game component" workflow');
 }
 
+/**
+ * The shipped client: WenderClient.dll, injected with LoadLibraryW. It is not
+ * built here and has no exported entry point of its own - its DllMain does the
+ * work - so what matters is that it is a real x64 DLL and that the launcher's
+ * packaging would actually pick it up.
+ */
+const client = path.join(__dirname, 'vendor', 'WenderClient.dll');
+if (fs.existsSync(client)) {
+  const binary = fs.readFileSync(client);
+  const peOffset = binary.readUInt32LE(0x3c);
+  const isPe = binary.slice(peOffset, peOffset + 4).toString('hex') === '50450000';
+  const machine = binary.readUInt16LE(peOffset + 4);
+  const isDll = (binary.readUInt16LE(peOffset + 22) & 0x2000) !== 0;
+  if (!isPe) problems.push('vendor/WenderClient.dll is not a PE file');
+  if (machine !== 0x8664) problems.push(`vendor/WenderClient.dll is not x64 (machine 0x${machine.toString(16)})`);
+  if (!isDll) problems.push('vendor/WenderClient.dll is not marked as a DLL');
+  if (!binary.includes(Buffer.from('WENDER Client', 'utf8'))) {
+    problems.push('vendor/WenderClient.dll does not look like the Wender client (its own name is missing)');
+  }
+
+  // the launcher must choose it over the old panel DLL
+  const bedrock = require(path.join(__dirname, '..', 'launcher', 'lib', 'bedrock.js'));
+  const chosen = bedrock.findComponent(path.join(__dirname));
+  if (!chosen || !/WenderClient\.dll$/i.test(chosen)) {
+    problems.push(`the launcher would inject ${chosen ? path.basename(chosen) : 'nothing'} instead of WenderClient.dll`);
+  } else if (bedrock.speaksHandshake(chosen)) {
+    problems.push('the launcher would wait for a handshake the client never sends');
+  }
+  const size = (binary.length / 1024 / 1024).toFixed(1);
+  if (problems.length === 0) console.log(`vendor/WenderClient.dll: x64 DLL, ${size} MB, chosen by the launcher, no handshake`);
+} else {
+  problems.push('vendor/WenderClient.dll is missing: the launcher would fall back to the old panel DLL');
+}
+
 if (problems.length) {
   console.error('component check failed:');
   for (const p of problems) console.error('  -', p);
   process.exit(1);
 }
 
-console.log('component check passed: WenderInit exported, handshake and key path present');
+console.log('component check passed: the client DLL is shipped and injected, WenderInit exported');

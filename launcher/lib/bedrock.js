@@ -260,7 +260,12 @@ function componentDir(isPackaged, resourcesPath, appDir) {
  */
 function findComponent(componentDirPath) {
   if (!componentDirPath) return null;
+  // WenderClient.dll is the client itself (ImGui, injected by LoadLibrary, no
+  // exported entry point); Wender.dll is the older proof-of-panel component
+  // kept as a fallback. The client wins when both are there.
   const candidates = [
+    path.join(componentDirPath, 'WenderClient.dll'),
+    path.join(componentDirPath, 'vendor', 'WenderClient.dll'),
     path.join(componentDirPath, 'Wender.dll'),
     path.join(componentDirPath, 'build', 'Wender.dll'),
   ];
@@ -273,6 +278,11 @@ function findComponent(componentDirPath) {
     }
   }
   return null;
+}
+
+/** Does this DLL answer on the launcher's pipe? The shipped client does not. */
+function speaksHandshake(dllPath) {
+  return !/WenderClient\.dll$/i.test(String(dllPath || ''));
 }
 
 /**
@@ -306,7 +316,8 @@ async function launchWithComponent({ dllPath, scriptPath, logPath, readyPath, ar
   const child = execFile(
     powershell,
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath,
-      '-DllPath', dllPath, '-LogPath', logPath, '-ReadyPath', readyPath || logPath + '.ready', ...args],
+      '-DllPath', dllPath, '-LogPath', logPath, '-ReadyPath', readyPath || logPath + '.ready',
+      '-ExpectHandshake', speaksHandshake(dllPath) ? '1' : '0', ...args],
     { windowsHide: true },
     (error) => {
       if (error) write(`the helper reported: ${error.message}`);
@@ -346,6 +357,7 @@ async function installPacks(addonDir, comMojangDir) {
 }
 
 module.exports = {
+  speaksHandshake,
   detectMinecraft,
   getComMojangDir,
   buildLaunchUrl,
