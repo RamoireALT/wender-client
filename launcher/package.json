@@ -1,6 +1,6 @@
 {
   "name": "wender-launcher",
-  "version": "0.1.26",
+  "version": "1.0.0",
   "description": "Launcher for Wender Client, a Minecraft Bedrock PvP client (no injection).",
   "main": "main.js",
   "author": "RamoireALT",

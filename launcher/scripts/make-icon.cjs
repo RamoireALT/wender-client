@@ -12,10 +12,12 @@ const zlib = require('zlib');
 
 // Run: npm run icons  (from the launcher folder)
 // The wordmark is the client's own title texture; a copy is kept in
-// resources/icons/source-wordmark.png so the build machine needs no game.
+// resources/icons/icon-source.png so the build machine needs no game.
 const path0 = require('path');
-const SRC = require('fs').existsSync(path0.join(__dirname, '..', 'resources', 'icons', 'source-wordmark.png'))
-  ? path0.join(__dirname, '..', 'resources', 'icons', 'source-wordmark.png')
+// The icon the upload put in resources/icons is the source now; the client's
+// own title texture is the fallback on a machine without it.
+const SRC = require('fs').existsSync(path0.join(__dirname, '..', 'resources', 'icons', 'icon-source.png'))
+  ? path0.join(__dirname, '..', 'resources', 'icons', 'icon-source.png')
   : 'C:/ProgramData/WenderClient/pack/WenderPack/textures/ui/title.png';
 const OUT = path0.join(__dirname, '..', 'resources', 'icons');
 const PREVIEW = process.env.WENDER_ICON_PREVIEW || '';
@@ -129,11 +131,15 @@ function crc32(buf) {
 }
 
 /** The tight box around everything that is not transparent. */
-function contentBox(img) {
+function contentBox(img, bg) {
   let x0 = img.width, y0 = img.height, x1 = -1, y1 = -1;
   for (let y = 0; y < img.height; y += 1) {
     for (let x = 0; x < img.width; x += 1) {
-      if (img.rgba[(y * img.width + x) * 4 + 3] > 12) {
+      const o = (y * img.width + x) * 4;
+      const solid = img.rgba[o + 3] > 12;
+      // a flat background is not artwork: skip pixels close to its colour
+      const same = bg && Math.abs(img.rgba[o] - bg[0]) + Math.abs(img.rgba[o + 1] - bg[1]) + Math.abs(img.rgba[o + 2] - bg[2]) < 30;
+      if (solid && !same) {
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
@@ -252,51 +258,84 @@ function buildIco(frames) {
 }
 
 const img = decodePng(fs.readFileSync(SRC));
-const box = contentBox(img);
-console.log('source:', img.width + 'x' + img.height, '| wordmark box:', box.w + 'x' + box.h, 'at', box.x0 + ',' + box.y0);
+// the background colour: the source's own top-left pixel
+const bgPixel = [img.rgba[0], img.rgba[1], img.rgba[2]];
+const box = contentBox(img, bgPixel);
+console.log('source:', img.width + 'x' + img.height, '| background:', '#' + bgPixel.map((v) => v.toString(16).padStart(2, '0')).join(''), '| artwork box:', box.w + 'x' + box.h, 'at', box.x0 + ',' + box.y0);
 
-// The "W" alone, for the small sizes where the whole word is a smear. The
-// source's letters are joined by their shadows, so no gap separates them: the
-// W is the widest piece of ink near a letter's width, found by measuring the
-// ink box for every cut and keeping the widest.
-const word = box;
-let bestW = null;
-for (let cut = word.x0 + Math.round(word.w * 0.47); cut <= word.x0 + Math.round(word.w * 0.47); cut += 1) {
-  let x0 = word.x1;
-  let x1 = word.x0;
-  for (let x = word.x0; x <= cut; x += 1) {
-    for (let y = word.y0; y <= word.y1; y += 1) {
-      if (img.rgba[(y * img.width + x) * 4 + 3] > 12) {
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-      }
-    }
-  }
-  const w = x1 - x0 + 1;
-  if (!bestW || w > bestW.w) bestW = { x0, y0: word.y0, x1, y1: word.y1, w, h: word.h };
+// A square icon: the artwork as it is, padded to a square with the colour of
+// its own background (the upload's flat grey, or the launcher's dark purple
+// when the source has no background), then the corners rounded off.
+const square = Math.max(box.w, box.h);
+const pad = Math.round(square * 0.08); // breathing room, as an app icon has
+const canvasSize = square + pad * 2;
+const art = {
+  width: canvasSize,
+  height: canvasSize,
+  rgba: Buffer.alloc(canvasSize * canvasSize * 4),
+};
+// the background: the source's corner pixel, if the upload has one
+// The artwork's grey is a placeholder from the upload; the launcher's own dark
+// purple is what an icon of Wender Client should sit on. WENDER_ICON_BG=source
+// keeps the upload's colour instead.
+const corner = process.env.WENDER_ICON_BG === 'source' && img.rgba[3] > 200 ? bgPixel : [0x1b, 0x12, 0x2b];
+for (let i = 0; i < canvasSize * canvasSize; i += 1) {
+  art.rgba[i * 4] = corner[0];
+  art.rgba[i * 4 + 1] = corner[1];
+  art.rgba[i * 4 + 2] = corner[2];
+  art.rgba[i * 4 + 3] = 255;
 }
-const wBox = bestW;
-console.log('the W:', wBox.w + 'x' + wBox.h);
+const dropBackground = process.env.WENDER_ICON_BG !== 'source';
+const offX = Math.round((canvasSize - box.w) / 2);
+const offY = Math.round((canvasSize - box.h) / 2);
+for (let y = 0; y < box.h; y += 1) {
+  for (let x = 0; x < box.w; x += 1) {
+    const s0 = ((box.y0 + y) * img.width + (box.x0 + x)) * 4;
+    const d0 = ((offY + y) * canvasSize + (offX + x)) * 4;
+    const a = img.rgba[s0 + 3] / 255;
+    if (a === 0) continue;
+    // The upload's grey - the flat background and the soft glow around the
+    // letters - is a placeholder, not the lettering. Only purple ink is copied,
+    // so the icon sits on one colour and stays legible at 32px.
+    if (dropBackground) {
+      const r = img.rgba[s0];
+      const g = img.rgba[s0 + 1];
+      const bl = img.rgba[s0 + 2];
+      const ink = (bl - g) / 255; // 0 for grey, high for the purple
+      if (ink < 0.12) continue;
+    }
+    const w = dropBackground ? Math.min(1, Math.max(0, ((img.rgba[s0 + 2] - img.rgba[s0 + 1]) / 255 - 0.08) / 0.22)) : a;
+    art.rgba[d0] = Math.round(img.rgba[s0] * w + art.rgba[d0] * (1 - w));
+    art.rgba[d0 + 1] = Math.round(img.rgba[s0 + 1] * w + art.rgba[d0 + 1] * (1 - w));
+    art.rgba[d0 + 2] = Math.round(img.rgba[s0 + 2] * w + art.rgba[d0 + 2] * (1 - w));
+  }
+}
+// rounded corners: Windows draws an .ico as a square, so the corners are
+// clipped to a rounded square here instead of left as a hard box
+const radius = canvasSize * 0.19;
+for (let y = 0; y < canvasSize; y += 1) {
+  for (let x = 0; x < canvasSize; x += 1) {
+    const cx = Math.min(Math.max(x, radius), canvasSize - radius);
+    const cy = Math.min(Math.max(y, radius), canvasSize - radius);
+    if (Math.hypot(x - cx, y - cy) > radius) art.rgba[(y * canvasSize + x) * 4 + 3] = 0;
+  }
+}
 
 const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
-const frames = SIZES.map((size) => ({
-  size,
-  // up to 32px the single letter reads better than a word
-  rgba: render(size, img, box, size <= 32 ? 0.86 : 0.86),
-}));
+const frames = SIZES.map((size) => ({ size, rgba: render(size, art, { x0: 0, y0: 0, x1: canvasSize - 1, y1: canvasSize - 1, w: canvasSize, h: canvasSize }, 1) }));
 
+// The icon the build uses. electron-builder makes every .ico size from this
+// one, so it has to be the artwork and nothing else - not the uploaded canvas
+// with its grey box around it.
+const big = frames[frames.length - 1];
 fs.mkdirSync(OUT, { recursive: true });
-// the window icon Electron uses on Linux, and the page's tab icon
-const big = frames.find((f) => f.size === 256);
 fs.writeFileSync(path.join(OUT, 'icon.png'), encodePng(256, 256, big.rgba));
-// a copy to look at, small sizes included
+
+// A look at the small sizes, when asked for one: an icon is judged at 16px.
 if (PREVIEW) {
-  for (const s of [16, 32, 64, 256]) {
-    const f = frames.find((x) => x.size === s);
-    fs.writeFileSync(path.join(PREVIEW, `icon-${s}.png`), encodePng(s, s, f.rgba));
+  for (const f of frames) {
+    fs.writeFileSync(path.join(PREVIEW, `icon-${f.size}.png`), encodePng(f.size, f.size, f.rgba));
   }
 }
-// icon.png is what the build uses: electron-builder makes every .ico size
-// from it itself. The frames above exist so a change to the design is visible
-// at 16px as well as at 256px (npm run icons with WENDER_ICON_PREVIEW set).
+
 console.log('wrote', path.join(OUT, 'icon.png'), 'and checked', SIZES.length, 'sizes');

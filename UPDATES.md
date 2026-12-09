@@ -4,6 +4,19 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.0 (BETA)
+
+- **The launcher's icon is your upload.** The 2000x2000 artwork from the
+  repository is trimmed to the lettering, its placeholder grey and glow are
+  dropped, and the wordmark sits on the launcher's dark purple with rounded
+  corners - one icon for the desktop shortcut, the Start menu, the taskbar and
+  the window's title bar.
+- `npm run icons` rebuilds it from `resources/icons/icon-source.png`, so a new
+  upload is one command. `WENDER_ICON_BG=source` keeps the upload's own
+  background colour instead of the launcher purple.
+- **BETA 1.0.0**: the first 1.0 build - the real client DLL, Discord sign-in
+  and the launcher icon, all in one installer.
+
 ## 0.1.26
 
 - **The launcher has an icon of its own.** It is your client's wordmark, the
