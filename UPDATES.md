@@ -4,6 +4,16 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.3
+
+- **The newest Wender Client DLL.** The launcher ships the new build
+  (3,654,668 bytes, x64) and injects it into the game as before - the in-game
+  menu is the client's own, nothing else changed in how it loads.
+- **Discord card: the logo and the invite button.** The presence now names both
+  of its pictures (`logo` for the big image, `discord` for the corner badge) and
+  keeps the **Join the Discord** button on the invite. Both pictures are
+  uploaded in the Discord app's Rich Presence Art Assets.
+
 ## 1.0.2
 
 - **Minecraft on your Discord profile.** While you are signed in, the launcher

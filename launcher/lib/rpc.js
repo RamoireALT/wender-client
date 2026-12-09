@@ -261,8 +261,13 @@ function activityFor(view) {
     details: game && game.attached ? 'Playing with Wender Client' : game && game.running ? 'In Minecraft' : 'In the launcher',
     state: who ? `Signed in as ${who}` : 'Not signed in',
     assets: {
+      // 'logo' is the asset key in the Discord app (Rich Presence > Art Assets);
+      // the app id in the launcher's sign-in is that same app, so its art is here
       large_image: 'logo',
       large_text: `Wender Client v${version || ''}`.trim(),
+      // the small badge in the corner: the server's own picture, if the app has one
+      small_image: 'discord',
+      small_text: 'Join the Wender Client Discord',
     },
     instance: false,
   };
@@ -270,7 +275,8 @@ function activityFor(view) {
   // the clock: how long this session has lasted, so the card reads "12:34 elapsed"
   if (view && view.startedAt) activity.timestamps = { start: view.startedAt };
 
-  // the button: Discord allows two; one is the server invite
+  // the button: Discord allows two; one is the server invite. It has to be an
+  // https URL, which the invite is.
   if (inviteUrl) activity.buttons = [{ label: 'Join the Discord', url: inviteUrl }];
 
   return activity;
