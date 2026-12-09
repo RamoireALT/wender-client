@@ -136,7 +136,7 @@ function setStage(name) {
  * Show the player's face. The skin is a 64x64 texture whose face is the 8x8
  * square at (8, 8); CSS crops exactly that region and scales it up sharp.
  */
-function loadSkin(png) {
+function loadSkin(png, kind = 'skin') {
   const request = ++skinRequest;
   if (!png) {
     setStage('empty');
@@ -146,6 +146,9 @@ function loadSkin(png) {
   img.onload = () => {
     if (request !== skinRequest) return;
     els.face.style.backgroundImage = `url("${png}")`;
+    // A Minecraft skin is cropped to the face by CSS; a Discord avatar is a
+    // picture of its own, so it is shown as it is, round.
+    els.face.classList.toggle('avatar', kind === 'avatar');
     setStage('ready');
   };
   img.onerror = () => {
@@ -168,15 +171,7 @@ function renderAccount() {
     els.source.textContent = 'Discord';
     els.source.className = 'account-source live';
     els.name.classList.remove('muted');
-    if (account.source === 'discord') {
-      els.hint.textContent = account.gamertag
-        ? `Signed in with Discord. Your Minecraft skin comes from ${account.gamertag}.`
-        : 'Signed in with Discord. Join the server below for updates.';
-    } else {
-      els.hint.textContent = account.skin && account.skin.png
-        ? 'Signed in to the launcher. Your skin is the one you play with.'
-        : 'Signed in to the launcher, but the skin could not be read — check your connection, it loads next time.';
-    }
+    els.hint.textContent = 'Signed in with Discord. Join the server below for updates.';
     els.signOut.hidden = false;
   } else if (signIn.active) {
     els.name.textContent = account.signedIn && account.name ? account.name : 'Not signed in';
@@ -209,12 +204,15 @@ function renderAccount() {
   els.error.hidden = !signIn.error;
   els.error.textContent = signIn.error || '';
 
-  if (account.skin && account.skin.png) {
-    loadSkin(account.skin.png);
+  // The account's picture is the Discord avatar: this launcher has no Minecraft
+  // skin, because it has no Xbox account.
+  if (account.avatar) {
+    loadSkin(account.avatar, 'avatar');
   } else {
     els.face.style.backgroundImage = '';
+    els.face.classList.remove('avatar');
     setStage('empty');
-    els.empty.textContent = account.signedIn && account.name ? 'No skin yet' : 'Sign in to see your skin';
+    els.empty.textContent = account.signedIn && account.name ? 'No picture yet' : 'Sign in with Discord';
   }
 }
 

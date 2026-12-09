@@ -6,7 +6,7 @@ const path = require('path');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
-const { createAccountStore, bedrockSkin, fetchSkin, isValidName } = require('./lib/account');
+const { bedrockSkin, fetchSkin } = require('./lib/skin');
 const discord = require('./lib/discord');
 const bedrock = require('./lib/bedrock');
 
@@ -19,7 +19,6 @@ const UPDATE_RECHECK_EVERY = 3 * 60 * 60 * 1000; // and every few hours while op
 
 let mainWindow = null;
 let configStore = null;
-let accountStore = null;
 let minecraft = { installed: false, familyName: null };
 let account = { signedIn: false, name: null, skin: null };
 
@@ -39,10 +38,6 @@ function getAddonDir() {
   return app.isPackaged
     ? path.join(process.resourcesPath, 'addon')
     : path.join(__dirname, '..', 'addon');
-}
-
-function getSkinCacheDir() {
-  return path.join(app.getPath('userData'), 'skin-cache');
 }
 
 // ---------------------------------------------------- is the game running?
@@ -210,7 +205,6 @@ function currentState() {
     minecraft,
     settings: configStore.load(),
     account,
-    accounts: accountStore.load(),
     signIn: signInState(),
     update: updateState,
     game: { running: gameRunning, starting: gameStarting, attached: gameAttached },
@@ -224,21 +218,19 @@ async function refreshMinecraft() {
 
 // The sign-in in progress (one at a time), and the last account this launcher signed in with.
 let signIn = null; // { deviceCode, userCode, url, expiresAt, timer, cancelled }
-let savedAccount = { gamertag: null, xuid: null, refreshToken: null, discord: null };
+// The one account this launcher has: who signed in with Discord.
+let savedAccount = { discord: null };
 
 /** Read the saved account, if the last sign-in was remembered. */
 function loadSavedAccount() {
   try {
     const raw = JSON.parse(fs.readFileSync(accountFile(), 'utf8'));
     savedAccount = {
-      gamertag: isValidName(raw && raw.gamertag) ? raw.gamertag : null,
-      xuid: raw && raw.xuid ? String(raw.xuid) : null,
-      refreshToken: raw && raw.refreshToken ? String(raw.refreshToken) : null,
       // What Discord said about the person who signed in: id, name, avatar.
       discord: raw && raw.discord && raw.discord.id ? raw.discord : null,
     };
   } catch {
-    savedAccount = { gamertag: null, xuid: null, refreshToken: null, discord: null };
+    savedAccount = { discord: null };
   }
   return savedAccount;
 }
@@ -263,54 +255,6 @@ function accountFile() {
   return path.join(app.getPath('userData'), 'account.json');
 }
 
-/** A skin as a data URL, kept on disk so the player's own skin shows offline. */
-function cachedSkin(name) {
-  try {
-    const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
-    return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
-  } catch {
-    return null;
-  }
-}
-
-function cacheSkin(name, dataUrl) {
-  if (!dataUrl) return;
-  try {
-    const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
-    fs.mkdirSync(getSkinCacheDir(), { recursive: true });
-    fs.writeFileSync(file, Buffer.from(String(dataUrl).split(',')[1] || '', 'base64'));
-  } catch {
-    // A cache miss only costs a blank skin next time.
-  }
-}
-
-/**
- * Finish a sign-in: the Xbox profile gives the gamertag, and its XUID gives the
- * skin. Only the in-game name is ever shown or kept.
- */
-async function completeSignIn(profile) {
-  const { gamertag, xuid } = profile;
-  const skin = await skinForAccount(gamertag, xuid);
-  account = { signedIn: true, name: gamertag, source: 'microsoft', skin };
-  accountStore.save({ selected: gamertag });
-  return account;
-}
-
-/**
- * The skin for an account: looked up fresh, falling back to whatever was kept
- * last time. A signed-in account that already exists gets this on boot too, so
- * a skin that could not be read once is not stuck as "No skin yet" for good.
- */
-async function skinForAccount(gamertag, xuid) {
-  const found = (await bedrockSkin(xuid, gamertag, getSkinCacheDir())) || { png: null };
-  if (found.png) {
-    cacheSkin(gamertag, found.png);
-    return { png: found.png, cached: false };
-  }
-  const kept = cachedSkin(gamertag);
-  return { png: kept, cached: true };
-}
-
 /**
  * Bring the account back on start-up. There is nothing to resume silently any
  * more: a Discord sign-in is the account, and it is remembered as the profile
@@ -329,32 +273,11 @@ async function resumeAccount() {
  */
 async function refreshAccount() {
   const saved = loadSavedAccount();
-  // A Discord account shows the Discord name and avatar; a gamertag alone means
-  // the account was made with Microsoft, the older way.
-  if (saved.discord && saved.discord.id && !saved.gamertag) {
-    await completeDiscordSignIn(saved.discord);
+  if (!saved.discord || !saved.discord.id) {
+    account = { signedIn: false, name: null, source: null, skin: null, avatar: null };
     return account;
   }
-  if (!saved.gamertag) {
-    account = { signedIn: false, name: null, source: null, skin: null };
-    return account;
-  }
-  account = {
-    signedIn: true,
-    name: saved.gamertag,
-    source: 'microsoft',
-    skin: { png: cachedSkin(saved.gamertag), cached: true },
-  };
-  // Kept for compatibility with the old cached file name; the fresh lookup
-  // below is what fills in a skin that was missing.
-  skinForAccount(saved.gamertag, saved.xuid)
-    .then((skin) => {
-      if (!account.signedIn || account.name !== saved.gamertag) return;
-      account = { ...account, skin };
-      broadcast({ state: currentState() });
-    })
-    .catch(() => {});
-  return account;
+  return completeDiscordSignIn(saved.discord);
 }
 
 function cancelSignIn() {
@@ -478,17 +401,16 @@ async function finishDiscordSignIn(code) {
  * is one, because that is the only place a real Bedrock skin lives.
  */
 async function completeDiscordSignIn(profile) {
-  const skin = savedAccount.gamertag ? await skinForAccount(savedAccount.gamertag, savedAccount.xuid) : { png: null };
   account = {
     signedIn: true,
     name: profile.displayName,
     source: 'discord',
     avatar: profile.avatar,
-    skin,
-    gamertag: savedAccount.gamertag || null,
+    // No Minecraft skin: there is no Xbox account behind this one. The window
+    // shows the Discord avatar instead.
+    skin: null,
     invite: discord.SERVER_INVITE,
   };
-  accountStore.save({ selected: savedAccount.gamertag || null });
   return account;
 }
 
@@ -662,22 +584,16 @@ function registerIpc() {
     return { ok: true };
   });
 
-  // Sign out: the remembered account and its skin cache go.
+  // Sign out: the remembered Discord account goes, and nothing else.
   ipcMain.handle('account:signout', () => {
     cancelSignIn();
-    const name = savedAccount.gamertag;
-    savedAccount = { gamertag: null, xuid: null, refreshToken: null };
+    savedAccount = { discord: null };
     try {
       fs.rmSync(accountFile(), { force: true });
-      if (name) {
-        const file = path.join(getSkinCacheDir(), `signed-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`);
-        fs.rmSync(file, { force: true });
-      }
     } catch {
       // Nothing else to clean up.
     }
-    accountStore.save({ selected: '' });
-    account = { signedIn: false, name: null, source: null, skin: null };
+    account = { signedIn: false, name: null, source: null, skin: null, avatar: null };
     return currentState();
   });
 
@@ -865,7 +781,6 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     configStore = createConfigStore(app.getPath('userData'));
-    accountStore = createAccountStore(app.getPath('userData'));
     registerIpc();
     setupUpdater();
     // The remembered account is signed in BEFORE the window is built, so the

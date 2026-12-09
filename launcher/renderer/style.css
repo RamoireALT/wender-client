@@ -664,6 +664,18 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
      begins life hidden is a box that stays invisible when the animation
      does not run. The face must be visible on its own, always. */
 }
+/* A Discord avatar is a picture, not a texture: shown whole, round, and
+   smoothed, instead of cropped to a skin's face and blown up pixel-sharp. */
+.skin-face.avatar {
+  border-radius: 50%;
+  background-size: cover;
+  background-position: center;
+  image-rendering: auto;
+  box-shadow:
+    0 18px 40px rgba(5, 3, 10, 0.55),
+    0 0 0 3px rgba(88, 101, 242, 0.55),
+    0 0 0 1px rgba(160, 107, 255, 0.28);
+}
 .skin-stage[data-state="ready"] .skin-face {
   animation: faceFloat 7s ease-in-out infinite;
 }

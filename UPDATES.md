@@ -4,6 +4,18 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.22
+
+- **The Microsoft account is gone from the launcher entirely.** No Xbox sign-in,
+  no device code, no Microsoft page, no token kept on disk, no account list. The
+  module that held it was deleted.
+- **Discord is the account.** Sign in with Discord and the launcher shows your
+  Discord name and profile picture.
+- **No Discord, no game.** The launch button says "Sign in with Discord first"
+  and Minecraft is not started.
+- What went with it: the Minecraft skin face (there is no Xbox account to read a
+  skin from any more), so the account panel now shows your Discord avatar.
+
 ## 0.1.21
 
 - **Discord is the only account.** The Microsoft sign-in is gone: no code to
