@@ -3,13 +3,14 @@
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, clipboard, dialog } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
 const { bedrockSkin, fetchSkin } = require('./lib/skin');
 const discord = require('./lib/discord');
 const bedrock = require('./lib/bedrock');
 const rpc = require('./lib/rpc');
+const clientConfig = require('./lib/clientconfig');
 
 // 16:9, sized so the layout has room to breathe on a 1080p screen.
 const WINDOW_WIDTH = 960;
@@ -870,6 +871,74 @@ function registerIpc() {
     // signed out: the card goes with the account
     syncPresence();
     return currentState();
+  });
+
+  // ------------------------------------------------- sharing a look between people
+  //
+  // The client has no import or export of its own: it reads and writes one
+  // config.ini. These copy it out as a code and write a pasted code back, so a
+  // look can be sent to someone in a Discord message.
+
+  ipcMain.handle('config:copy', async () => {
+    const text = clientConfig.readConfig();
+    if (text === null) {
+      return { ok: false, message: 'Wender Client has no settings yet - start the game once with the client in it.' };
+    }
+    const code = clientConfig.packConfig(text);
+    clipboard.writeText(code);
+    return { ok: true, code, length: code.length, file: clientConfig.configPath() };
+  });
+
+  ipcMain.handle('config:saveAs', async () => {
+    const text = clientConfig.readConfig();
+    if (text === null) {
+      return { ok: false, message: 'Wender Client has no settings yet - start the game once with the client in it.' };
+    }
+    const result = await dialog.showSaveDialog(mainWindow || undefined, {
+      title: 'Save the Wender Client config',
+      defaultPath: path.join(app.getPath('documents'), 'wender-config.ini'),
+      filters: [{ name: 'Wender Client config', extensions: ['ini'] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+    try {
+      clientConfig.exportFile(undefined, result.filePath);
+      return { ok: true, file: result.filePath };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  });
+
+  ipcMain.handle('config:import', async (_event, code) => {
+    let text;
+    try {
+      text = clientConfig.unpackConfig(code);
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+    try {
+      const file = clientConfig.writeConfig(undefined, text);
+      return { ok: true, file, message: 'Imported. The old config is kept as config.ini.backup.' };
+    } catch (error) {
+      return { ok: false, message: `Could not write the config: ${error.message}` };
+    }
+  });
+
+  ipcMain.handle('config:importFile', async () => {
+    const result = await dialog.showOpenDialog(mainWindow || undefined, {
+      title: 'Open a Wender Client config',
+      properties: ['openFile'],
+      filters: [{ name: 'Wender Client config', extensions: ['ini', 'txt'] }],
+    });
+    if (result.canceled || !result.filePaths || !result.filePaths[0]) return { ok: false, canceled: true };
+    try {
+      const text = fs.readFileSync(result.filePaths[0], 'utf8');
+      // the file must look like a config before it replaces the client's own
+      const checked = clientConfig.unpackConfig(clientConfig.packConfig(text));
+      const file = clientConfig.writeConfig(undefined, checked);
+      return { ok: true, file, message: 'Imported. The old config is kept as config.ini.backup.' };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
   });
 
   ipcMain.handle('update:check', async () => {

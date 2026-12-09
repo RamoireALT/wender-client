@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld('wender', {
   submitDiscordCode: (code) => ipcRenderer.invoke('account:discord-code', code),
   openDiscordSignIn: (url) => ipcRenderer.invoke('shell:open-discord-signin', url),
   joinDiscord: () => ipcRenderer.invoke('discord:join'),
+
+  // sharing a look: the client's config as a code, and back
+  copyConfig: () => ipcRenderer.invoke('config:copy'),
+  saveConfigAs: () => ipcRenderer.invoke('config:saveAs'),
+  importConfig: (code) => ipcRenderer.invoke('config:import', code),
+  importConfigFile: () => ipcRenderer.invoke('config:importFile'),
   // the picture kept on disk, for when Discord's own URL will not load
   picture: () => ipcRenderer.invoke('account:picture'),
   cancelSignIn: () => ipcRenderer.invoke('account:cancel'),

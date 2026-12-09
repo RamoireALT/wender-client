@@ -4,6 +4,19 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.6
+
+- **Share your look.** A new panel in the launcher copies the client's own
+  config - HUD layout, colours, watermark text, menu key, everything in
+  `%ProgramData%\WenderClient\config.ini` - as a short code (about 550
+  characters, fits in a Discord message), or saves it as a file. A friend pastes
+  the code (or opens the file) and gets the same look. Nothing is uploaded: the
+  code goes wherever you paste it.
+- Import keeps the old config as `config.ini.backup`, and a code that is not a
+  Wender Client config is refused without touching anything.
+- The client's own menu is unchanged: it has no import or export of its own, so
+  this works around it rather than replacing it.
+
 ## 1.0.5
 
 - **The client loads once the game is up, not during its start-up.** The helper

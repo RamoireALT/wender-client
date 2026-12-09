@@ -592,6 +592,65 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
 }
 .notes:empty { display: none; }
 
+.options.share {
+  margin-top: 14px;
+  padding: 16px 18px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* the panel's own heading, matching the Options block's */
+.share .options-head {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.share-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.share-row { display: flex; gap: 8px; margin-top: 8px; }
+.ghost {
+  flex: 1;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: rgba(9, 7, 14, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s var(--ease);
+}
+.ghost:hover { border-color: #3d3053; background: rgba(24, 16, 38, 0.85); color: #fff; }
+.ghost:active { transform: scale(0.98); }
+.ghost:disabled { opacity: 0.55; cursor: default; }
+.share-import { display: block; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.share-import textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text);
+  background: rgba(9, 7, 14, 0.75);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: vertical;
+  word-break: break-all;
+}
+.share-import textarea:focus { outline: none; border-color: var(--accent); }
+.share-message { min-height: 16px; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.share-message.bad { color: #ff8f8f; }
+.share-message.good { color: #8fe3a8; }
+
 /* ---------- account pane ---------- */
 
 .pane-head {

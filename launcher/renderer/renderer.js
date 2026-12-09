@@ -10,6 +10,12 @@ const els = {
   closeOnLaunch: $('closeOnLaunch'),
   richPresence: $('richPresence'),
   loadAtMenu: $('loadAtMenu'),
+  configCopy: $('configCopy'),
+  configSaveAs: $('configSaveAs'),
+  configCode: $('configCode'),
+  configImport: $('configImport'),
+  configImportFile: $('configImportFile'),
+  shareMessage: $('shareMessage'),
   launch: $('launchBtn'),
   launchLabel: document.querySelector('.launch-label'),
   message: $('message'),
@@ -456,6 +462,62 @@ async function persist() {
 for (const el of [els.useInGame, els.closeOnLaunch, els.richPresence, els.loadAtMenu]) {
   el.addEventListener('change', () => { persist(); });
 }
+
+/* ------------------------------------------------- sharing a look */
+
+function shareMessage(text, kind) {
+  els.shareMessage.textContent = text;
+  els.shareMessage.className = 'share-message' + (kind ? ` ${kind}` : '');
+}
+
+els.configCopy.addEventListener('click', async () => {
+  els.configCopy.disabled = true;
+  try {
+    const result = await window.wender.copyConfig();
+    if (result.ok) {
+      // the code is in the box too, so it can be selected by hand if the
+      // clipboard is not what the user wants
+      els.configCode.value = result.code;
+      shareMessage(`Copied (${result.length} characters). Paste it to whoever you like.`, 'good');
+    } else {
+      shareMessage(result.message || 'Could not copy the config.', 'bad');
+    }
+  } finally {
+    els.configCopy.disabled = false;
+  }
+});
+
+els.configSaveAs.addEventListener('click', async () => {
+  const result = await window.wender.saveConfigAs();
+  if (result.ok) shareMessage(`Saved to ${result.file}`, 'good');
+  else if (!result.canceled) shareMessage(result.message || 'Could not save the config.', 'bad');
+});
+
+els.configImport.addEventListener('click', async () => {
+  const code = els.configCode.value.trim();
+  if (!code) {
+    shareMessage('Paste a config code first.', 'bad');
+    return;
+  }
+  els.configImport.disabled = true;
+  try {
+    const result = await window.wender.importConfig(code);
+    if (result.ok) {
+      shareMessage(result.message, 'good');
+      els.configCode.value = '';
+    } else {
+      shareMessage(result.message || 'Could not import that code.', 'bad');
+    }
+  } finally {
+    els.configImport.disabled = false;
+  }
+});
+
+els.configImportFile.addEventListener('click', async () => {
+  const result = await window.wender.importConfigFile();
+  if (result.ok) shareMessage(result.message, 'good');
+  else if (!result.canceled) shareMessage(result.message || 'Could not import that file.', 'bad');
+});
 
 els.launch.addEventListener('click', async () => {
   els.launch.disabled = true;

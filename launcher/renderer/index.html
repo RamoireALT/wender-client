@@ -59,6 +59,28 @@
         </label>
       </section>
 
+      <!-- ============ sharing a look with someone ============ -->
+      <section class="options share" aria-labelledby="shareHead">
+        <h2 id="shareHead" class="options-head">Share your look</h2>
+        <p class="share-hint">
+          Your HUD layout, colours and watermark live in one config. Copy it as a code and send it
+          to a friend; they paste it here. Nothing leaves this computer by itself.
+        </p>
+        <div class="share-row">
+          <button id="configCopy" class="ghost" type="button">Copy config</button>
+          <button id="configSaveAs" class="ghost" type="button">Save as file</button>
+        </div>
+        <label class="share-import">
+          <span>Paste a config code</span>
+          <textarea id="configCode" rows="2" spellcheck="false" placeholder="WENDER1z:..."></textarea>
+        </label>
+        <div class="share-row">
+          <button id="configImport" class="ghost" type="button">Import code</button>
+          <button id="configImportFile" class="ghost" type="button">Import from file</button>
+        </div>
+        <p id="shareMessage" class="share-message" aria-live="polite"></p>
+      </section>
+
       <div class="footer">
         <button id="launchBtn" class="launch" type="button" disabled>
           <span class="launch-spinner" aria-hidden="true"></span>
