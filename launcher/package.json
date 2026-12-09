@@ -1,6 +1,6 @@
 {
   "name": "wender-launcher",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Launcher for Wender Client, a Minecraft Bedrock PvP client (no injection).",
   "main": "main.js",
   "author": "RamoireALT",
@@ -12,7 +12,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check lib/discord.js && node --check lib/skin.js && node --check renderer/renderer.js",
+    "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check lib/discord.js && node --check lib/rpc.js && node --check lib/skin.js && node --check renderer/renderer.js",
     "dist": "electron-builder --win --publish never",
     "dist:publish": "electron-builder --win --publish always",
     "icons": "node scripts/make-icon.cjs && node -e \"require('fs').copyFileSync(require('path').join('resources','icons','icon.png'), require('path').join('renderer','icon.png'))\""

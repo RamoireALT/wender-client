@@ -444,6 +444,7 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
   user-select: none;
 }
 .check span { margin: 0; font-size: 13px; color: var(--text); transition: color 0.15s; }
+.check .hint { font-style: normal; color: var(--muted); }
 .check:hover span { color: #fff; }
 .check input {
   appearance: none;

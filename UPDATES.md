@@ -4,6 +4,22 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.2
+
+- **Minecraft on your Discord profile.** While you are signed in, the launcher
+  publishes a Rich Presence card to Discord: "Playing with Wender Client" with
+  your name, the Wender Client logo, a session clock, and a **Join the Discord**
+  button that opens the server invite. It appears once the game starts with
+  Wender Client in it, and reads "In the launcher" when the game is closed.
+- **An option to turn it off.** "Show Minecraft on Discord" in Options - on by
+  default. Switching it off clears the card at once and stops the launcher
+  talking to Discord; it also stays off until you turn it back on.
+- **The game watch no longer undoes a launch.** It used to report "not in
+  game" on its own tick, seconds after a launch said Wender Client was in; a
+  running game now keeps what the launch reported until the game stops.
+- Presence logs (only when something goes wrong) are kept in
+  `%APPDATA%\wender-launcher\presence.log`.
+
 ## 1.0.1
 
 - **The icon is in the launcher itself.** The isometric block beside the

@@ -9,6 +9,7 @@ const { createConfigStore, sanitize } = require('./lib/config');
 const { bedrockSkin, fetchSkin } = require('./lib/skin');
 const discord = require('./lib/discord');
 const bedrock = require('./lib/bedrock');
+const rpc = require('./lib/rpc');
 
 // 16:9, sized so the layout has room to breathe on a 1080p screen.
 const WINDOW_WIDTH = 960;
@@ -69,6 +70,7 @@ function setGame(patch) {
   gameStarting = next.starting;
   gameAttached = next.attached;
   broadcast({ state: currentState() });
+  if (configStore) syncPresence();
   // (the tray menu is rebuilt whenever a window asks for the state, which is
   // what a state change always brings)
 }
@@ -80,6 +82,11 @@ function setGame(patch) {
 function startGameWatch() {
   if (gameWatch) return;
   gameWatch = bedrock.watchGame((running) => {
+    // The watch only knows whether the game's process is there. It says nothing
+    // about Wender Client being in it - a launch says that, and it stays true
+    // until the game stops. Repeating "not attached" here would undo it on the
+    // next tick, so a running game keeps whatever the launch last said.
+    if (running === gameRunning) return;
     // the game stopping means that session is gone, and Wender Client with it
     setGame({ running, starting: running ? gameStarting : false, attached: running ? gameAttached : false });
   });
@@ -229,6 +236,62 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
+
+/* --------------------------------------------------------- rich presence */
+
+// What the Discord card says while the game runs. The launcher publishes it,
+// because the game's own DLL has no Discord in it: the launcher is the Discord
+// app on this PC, it knows the account and the game, and it can be switched off.
+let presence = null;
+// When this launcher was started: the card's clock counts from here.
+const startedAt = Date.now();
+
+/**
+ * Bring the presence in line with the settings and the game. Called whenever
+ * either changes: the account, the game, or the on/off option.
+ */
+function syncPresence() {
+  const settings = configStore ? configStore.load() : { richPresence: false };
+  const wanted = settings.richPresence && account.signedIn;
+
+  if (!wanted) {
+    if (presence) {
+      presence.setActivity(null); // clear the card, so Discord shows nothing
+      presence.destroy();
+      presence = null;
+      presenceFor = null;
+    }
+    return;
+  }
+
+  const view = {
+    account,
+    game: { running: gameRunning, attached: gameAttached },
+    version: app.getVersion(),
+    inviteUrl: discord.SERVER_INVITE,
+    startedAt,
+  };
+  const key = JSON.stringify(view);
+  if (!presence) {
+    presence = new rpc.RichPresence({ clientId: discord.CLIENT_ID, inviteUrl: discord.SERVER_INVITE });
+    presence.onLog((line) => {
+      try {
+        fs.appendFileSync(path.join(app.getPath('userData'), 'presence.log'), `${new Date().toISOString()} ${line}\n`, 'utf8');
+      } catch {
+        // a log we cannot write is not worth a crash
+      }
+    });
+    presence.start();
+    presenceFor = null;
+  }
+  // Only send when something the card shows actually changed: Discord counts
+  // each SET_ACTIVITY, and a card that keeps resetting its clock is wrong.
+  if (key === presenceFor) return;
+  presenceFor = key;
+  presence.setActivity(rpc.activityFor(view));
+}
+
+let presenceFor = null;
 
 /* -------------------------------------------------------------------- tray */
 
@@ -380,6 +443,7 @@ async function refreshAccount() {
   const saved = loadSavedAccount();
   if (!saved.discord || !saved.discord.id) {
     account = { signedIn: false, name: null, source: null, avatar: null };
+    if (configStore) syncPresence();
     return account;
   }
   return completeDiscordSignIn(saved.discord);
@@ -586,6 +650,8 @@ async function completeDiscordSignIn(profile) {
     bannerColor: profile.bannerColor || null,
     invite: discord.SERVER_INVITE,
   };
+  // the card says who is playing, so a new account is a new card
+  if (configStore) syncPresence();
   return account;
 }
 
@@ -715,6 +781,8 @@ function registerIpc() {
 
   ipcMain.handle('settings:save', (_event, settings) => {
     configStore.save(settings);
+    // the Discord card follows the option immediately, not at the next launch
+    syncPresence();
     return currentState();
   });
 
@@ -799,6 +867,8 @@ function registerIpc() {
       // Nothing else to clean up.
     }
     account = { signedIn: false, name: null, source: null, avatar: null };
+    // signed out: the card goes with the account
+    syncPresence();
     return currentState();
   });
 
@@ -996,6 +1066,7 @@ if (!app.requestSingleInstanceLock()) {
     startGameWatch();
     createWindow();
     setupTray();
+    syncPresence();
   });
 
   // With a tray, closing the last window does not end the launcher: it keeps
@@ -1006,6 +1077,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     if (gameWatch) gameWatch.stop();
+    if (presence) {
+      presence.destroy();
+      presence = null;
+    }
     if (tray) {
       tray.destroy();
       tray = null;

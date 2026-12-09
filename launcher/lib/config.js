@@ -9,6 +9,9 @@ const path = require('path');
 const DEFAULTS = Object.freeze({
   useInGame: false,
   closeOnLaunch: false,
+  // show Minecraft in the player's Discord profile while Wender Client is
+  // loaded into it (the card comes from the launcher, not from the DLL)
+  richPresence: true,
 });
 
 /**
@@ -22,6 +25,7 @@ function sanitize(input) {
 
   if (typeof src.useInGame === 'boolean') out.useInGame = src.useInGame;
   if (typeof src.closeOnLaunch === 'boolean') out.closeOnLaunch = src.closeOnLaunch;
+  if (typeof src.richPresence === 'boolean') out.richPresence = src.richPresence;
 
   return out;
 }

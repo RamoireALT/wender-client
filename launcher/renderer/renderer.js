@@ -8,6 +8,7 @@ const els = {
   recheck: $('recheckBtn'),
   useInGame: $('useInGame'),
   closeOnLaunch: $('closeOnLaunch'),
+  richPresence: $('richPresence'),
   launch: $('launchBtn'),
   launchLabel: document.querySelector('.launch-label'),
   message: $('message'),
@@ -400,6 +401,7 @@ async function init() {
   state = await window.wender.getState();
   els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
+  els.richPresence.checked = state.settings.richPresence;
   renderStatus(state);
   renderUpdate(state.update);
   setStage(state.account && state.account.signedIn ? 'loading' : 'empty');
@@ -439,13 +441,15 @@ async function persist() {
   state = await window.wender.saveSettings({
     useInGame: els.useInGame.checked,
     closeOnLaunch: els.closeOnLaunch.checked,
+    richPresence: els.richPresence.checked,
   });
   els.useInGame.checked = state.settings.useInGame;
   els.closeOnLaunch.checked = state.settings.closeOnLaunch;
+  els.richPresence.checked = state.settings.richPresence;
   return state;
 }
 
-for (const el of [els.useInGame, els.closeOnLaunch]) {
+for (const el of [els.useInGame, els.closeOnLaunch, els.richPresence]) {
   el.addEventListener('change', () => { persist(); });
 }
 
