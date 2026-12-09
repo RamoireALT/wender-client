@@ -9,10 +9,14 @@ on:
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
+# actions/deploy-pages@v4 asks the Deployments API for the artifact's metadata,
+# so the job needs to read deployments as well as write Pages. Without it the
+# deploy step fails with "Fetching artifact metadata failed".
 permissions:
   contents: read
   pages: write
   id-token: write
+  deployments: read
 
 concurrency:
   group: pages
