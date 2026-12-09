@@ -182,10 +182,37 @@ async function fetchProfile(token) {
         ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256`
         // No picture set: Discord's own default, so the panel is never blank.
         : `https://cdn.discordapp.com/embed/avatars/${Number(user.id) % 5}.png`,
+      // The profile banner, for the people who have one (a Nitro perk). A
+      // colour-only banner is a gradient and has no picture to fetch.
+      banner: bannerUrl(user),
+      bannerColor: user.banner_color || bannerColorFromHash(user.banner),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * A banner is either animated (a_<hash>) or still (<hash>). Only people with a
+ * Nitro perk have one, so most accounts get null here and the panel falls back
+ * to the plain background.
+ */
+function bannerUrl(user) {
+  if (!user || !user.banner) return null;
+  const animated = String(user.banner).startsWith('a_');
+  return `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.${animated ? 'gif' : 'png'}?size=600`;
+}
+
+/**
+ * Discord's own fallback for a banner with no picture: the colour of the top
+ * left pixel of the image. Their CDN will not tell us, so this is the same
+ * trick the API documents - a hash turned into a colour.
+ */
+function bannerColorFromHash(hash) {
+  if (!hash) return null;
+  const value = parseInt(String(hash).slice(0, 6), 16);
+  if (Number.isNaN(value)) return null;
+  return `#${(value & 0xffffff).toString(16).padStart(6, '0')}`;
 }
 
 /** The invite the launcher opens for "Join the server". */

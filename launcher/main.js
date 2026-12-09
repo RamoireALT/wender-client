@@ -416,6 +416,35 @@ function avatarDir() {
   return path.join(app.getPath('userData'), 'avatar-cache');
 }
 
+/** The banner, kept the same way as the picture, for the same reason. */
+function cachedBanner(id) {
+  try {
+    const file = path.join(avatarDir(), `banner-${String(id).replace(/[^0-9]/g, '')}.img`);
+    return `data:image/${fs.readFileSync(file).subarray(0, 3).toString('hex') === '474946' ? 'gif' : 'png'};base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+async function cacheBanner(profile) {
+  if (!profile || !profile.id || !profile.banner) return null;
+  const file = path.join(avatarDir(), `banner-${String(profile.id).replace(/[^0-9]/g, '')}.img`);
+  const kept = cachedBanner(profile.id);
+  if (kept) return kept;
+  try {
+    const response = await fetch(profile.banner);
+    if (!response.ok) return null;
+    const body = Buffer.from(await response.arrayBuffer());
+    if (body.length < 64 || body.length > 8 * 1024 * 1024) return null;
+    fs.mkdirSync(avatarDir(), { recursive: true });
+    fs.writeFileSync(file, body);
+    const gif = body.subarray(0, 3).toString('hex') === '474946';
+    return `data:image/${gif ? 'gif' : 'png'};base64,${body.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Fetch the picture once and keep it; a failure only costs the online image. */
 async function cacheAvatar(profile) {
   if (!profile || !profile.id || !profile.avatar) return null;
@@ -436,15 +465,20 @@ async function cacheAvatar(profile) {
 }
 
 async function completeDiscordSignIn(profile) {
-  // The picture: the kept copy first, then Discord's own URL.
+  // The picture and the banner: the kept copies first, then Discord's own URLs.
   const kept = cachedAvatar(profile.id);
   if (!kept) cacheAvatar(profile).catch(() => {});
+  const keptBanner = cachedBanner(profile.id);
+  if (!keptBanner && profile.banner) cacheBanner(profile).catch(() => {});
   account = {
     signedIn: true,
     name: profile.displayName,
     source: 'discord',
     // The profile picture is the account's picture.
     avatar: kept || profile.avatar,
+    // A Nitro banner sits behind it; without one, Discord's colour, if any.
+    banner: keptBanner || profile.banner || null,
+    bannerColor: profile.bannerColor || null,
     invite: discord.SERVER_INVITE,
   };
   return account;
@@ -612,15 +646,19 @@ function registerIpc() {
   // never was. This is what the window falls back to when the CDN will not load.
   ipcMain.handle('account:picture', async () => {
     const saved = loadSavedAccount();
-    if (!saved.discord || !saved.discord.id) return { ok: false, picture: null };
+    if (!saved.discord || !saved.discord.id) return { ok: false, picture: null, banner: null };
     const kept = cachedAvatar(saved.discord.id);
-    if (kept) return { ok: true, picture: kept };
-    const fetched = await cacheAvatar(saved.discord);
-    if (fetched) {
-      account = { ...account, avatar: fetched };
-      return { ok: true, picture: fetched };
+    const keptBanner = cachedBanner(saved.discord.id);
+    if (kept && (keptBanner || !saved.discord.banner)) {
+      return { ok: true, picture: kept, banner: keptBanner };
     }
-    return { ok: false, picture: saved.discord.avatar || null };
+    const fetched = kept || (await cacheAvatar(saved.discord));
+    const banner = keptBanner || (saved.discord.banner ? await cacheBanner(saved.discord) : null);
+    if (fetched) {
+      account = { ...account, avatar: fetched, banner: banner || account.banner || null };
+      return { ok: true, picture: fetched, banner };
+    }
+    return { ok: false, picture: saved.discord.avatar || null, banner: saved.discord.banner || null };
   });
 
   // The server where updates are posted.
@@ -643,7 +681,9 @@ function registerIpc() {
     try {
       fs.rmSync(accountFile(), { force: true });
       if (leaving && leaving.id) {
-        fs.rmSync(path.join(avatarDir(), `${String(leaving.id).replace(/[^0-9]/g, '')}.png`), { force: true });
+        const id = String(leaving.id).replace(/[^0-9]/g, '');
+        fs.rmSync(path.join(avatarDir(), `${id}.png`), { force: true });
+        fs.rmSync(path.join(avatarDir(), `banner-${id}.img`), { force: true });
       }
     } catch {
       // Nothing else to clean up.

@@ -17,6 +17,7 @@ const els = {
   face: $('skinFace'),
   skeleton: $('skinSkeleton'),
   empty: $('skinEmpty'),
+  banner: $('profileBanner'),
   name: $('accountName'),
   source: $('accountSource'),
   hint: $('accountHint'),
@@ -157,6 +158,11 @@ function loadPicture(src) {
     try {
       const result = await window.wender.picture();
       kept = result && result.ok ? result.picture : null;
+      // The kept banner comes with it: the URL may be the thing that is down.
+      if (result && result.banner && els.banner) {
+        els.banner.hidden = false;
+        els.banner.style.backgroundImage = `url("${result.banner}")`;
+      }
     } catch {
       kept = null;
     }
@@ -182,6 +188,31 @@ function loadPicture(src) {
     els.empty.textContent = 'Your profile picture could not be loaded';
   };
   img.src = src;
+}
+
+/**
+ * The background behind the picture: the Discord profile banner for the people
+ * who have one (a Nitro perk), otherwise the banner's colour, otherwise the
+ * plain stage.
+ */
+function renderBanner(account) {
+  if (!els.banner) return;
+  const picture = account && account.banner;
+  const colour = account && account.bannerColor;
+  if (picture) {
+    els.banner.style.backgroundImage = `url("${picture}")`;
+    els.banner.style.backgroundColor = colour || 'transparent';
+    els.banner.classList.add('has-picture');
+  } else if (colour) {
+    els.banner.style.backgroundImage = '';
+    els.banner.style.backgroundColor = colour;
+    els.banner.classList.remove('has-picture');
+  } else {
+    els.banner.style.backgroundImage = '';
+    els.banner.style.backgroundColor = 'transparent';
+    els.banner.classList.remove('has-picture');
+  }
+  els.banner.hidden = !(picture || colour);
 }
 
 function renderAccount() {
@@ -227,6 +258,8 @@ function renderAccount() {
   }
   els.error.hidden = !signIn.error;
   els.error.textContent = signIn.error || '';
+
+  renderBanner(account);
 
   // The account's picture is the Discord profile picture: this launcher has no
   // Minecraft skin, because it has no Xbox account.

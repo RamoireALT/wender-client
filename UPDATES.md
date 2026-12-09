@@ -8,11 +8,13 @@ open, downloads a newer version in the background, and installs it when the laun
 
 - **Fixed: "Your profile picture could not be loaded" when the picture was
   there.** The launcher's own page blocked every outside image, Discord's CDN
-  included, so a fresh sign-in could never show the picture. It is allowed now.
+  included, so a fresh sign-in could never show it. Discord's CDN is allowed now.
 - If the CDN still cannot be reached, the launcher falls back to the copy it
-  keeps on your PC, and fetches one first if it never had one — so the sentence
-  only appears when there really is no picture anywhere.
+  keeps on your PC, and fetches one first if it never had one.
 - The sentence now says "profile picture".
+- **New: the Discord banner is the background behind your picture.** A Nitro
+  banner is shown across the top of the account panel, kept on your PC too, and
+  a banner that is only a colour is used as that colour.
 
 ## 0.1.23
 

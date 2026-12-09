@@ -613,7 +613,7 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
 .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .icon-btn.spinning svg { animation: spin 0.6s var(--ease); }
 
-/* the stage the account picture stands on */
+/* the stage the account picture stands on: the Discord banner sits behind it */
 .skin-stage {
   position: relative;
   flex: 0 1 auto;
@@ -642,6 +642,26 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
   pointer-events: none;
 }
 
+/* The Discord profile banner, behind the picture. A Nitro banner is a wide
+   image, so it is shown cover-style across the top of the stage, softened at
+   its bottom edge so the round picture still reads. A banner that is only a
+   colour is the same box in that colour. */
+.profile-banner {
+  /* Shown from the start; the renderer sets `hidden` when the account has no
+     banner and no colour. (A rule that hides it by default would fight the
+     `hidden` attribute, so this one never sets display.) */
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 46%;
+  border-radius: inherit;
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
+  opacity: 0.85;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent 100%);
+}
 /* The account's picture: the Discord profile picture, whole and round. The
    skin-face crop this replaced went with the Xbox account. */
 .skin-face {
