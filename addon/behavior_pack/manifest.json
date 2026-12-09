@@ -1,0 +1,37 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "WENDER Data",
+    "description": "Feeds health, armor and durability to WENDER Client",
+    "uuid": "2391ad8b-bf2f-432c-963c-d7df84cd4a25",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      60
+    ]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "53e4a7cc-e58c-4d4f-b87f-2493d3a67762",
+      "version": [
+        1,
+        0,
+        0
+      ],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "1.17.0"
+    }
+  ]
+}
