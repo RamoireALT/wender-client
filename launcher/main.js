@@ -169,6 +169,24 @@ function componentReadyPath() {
   return path.join(app.getPath('userData'), 'inject.ready');
 }
 
+/**
+ * The launcher's own icon, made from the client's wordmark.
+ * In a build it sits beside the app (extraResources); from source it is in
+ * resources/icons. Windows takes it from the .exe, but the window and the
+ * taskbar entry read this one, so a running launcher shows it too.
+ */
+function appIcon() {
+  const file = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.png')
+    : path.join(__dirname, 'resources', 'icons', 'icon.png');
+  try {
+    fs.accessSync(file);
+    return file;
+  } catch {
+    return undefined; // no icon is better than a crash
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: WINDOW_WIDTH,
@@ -177,6 +195,7 @@ function createWindow() {
     minHeight: 450,
     resizable: true,
     title: 'Wender Client',
+    icon: appIcon(),
     backgroundColor: '#0d0a14',
     autoHideMenuBar: true,
     webPreferences: {

@@ -8,6 +8,8 @@ on:
       - 'addon/**'
       # the client DLL the launcher ships and injects
       - 'component/vendor/**'
+      # the launcher's own icon, made from the client's wordmark
+      - 'launcher/resources/icons/**'
       - '.github/workflows/build-launcher.yml'
     tags: ['v*']
   workflow_dispatch:

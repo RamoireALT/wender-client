@@ -1,6 +1,6 @@
 {
   "name": "wender-launcher",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Launcher for Wender Client, a Minecraft Bedrock PvP client (no injection).",
   "main": "main.js",
   "author": "RamoireALT",
@@ -14,7 +14,8 @@
     "start": "electron .",
     "check": "node --check main.js && node --check preload.js && node --check lib/config.js && node --check lib/bedrock.js && node --check lib/discord.js && node --check lib/skin.js && node --check renderer/renderer.js",
     "dist": "electron-builder --win --publish never",
-    "dist:publish": "electron-builder --win --publish always"
+    "dist:publish": "electron-builder --win --publish always",
+    "icons": "node scripts/make-icon.cjs"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -49,12 +50,17 @@
       {
         "from": "../component/build",
         "to": "component"
+      },
+      {
+        "from": "resources/icons/icon.png",
+        "to": "icon.png"
       }
     ],
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "resources/icons/icon.png"
     },
     "nsis": {
       "oneClick": false,

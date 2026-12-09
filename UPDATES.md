@@ -4,6 +4,15 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.26
+
+- **The launcher has an icon of its own.** It is your client's wordmark, the
+  `WENDER CLIENT` title texture, trimmed and set on the launcher's dark purple
+  so it reads in the Start menu, on the desktop shortcut, in the taskbar and in
+  the window's title bar.
+- The icon is made from `resources/icons/source-wordmark.png` by
+  `npm run icons`, so changing the wordmark is one command, not a drawing job.
+
 ## 0.1.25
 
 - **Wender Client's own client is now the in-game overlay.** The DLL you built
