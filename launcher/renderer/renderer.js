@@ -149,11 +149,37 @@ function loadPicture(src) {
     els.face.style.backgroundImage = `url("${src}")`;
     setStage('ready');
   };
-  img.onerror = () => {
+  img.onerror = async () => {
     if (request !== pictureRequest) return;
+    // The URL did not load (offline, or Discord moved it). The launcher keeps a
+    // copy of the picture for exactly this: ask it before giving up.
+    let kept = null;
+    try {
+      const result = await window.wender.picture();
+      kept = result && result.ok ? result.picture : null;
+    } catch {
+      kept = null;
+    }
+    if (request !== pictureRequest) return;
+    if (kept && kept !== src) {
+      const retry = new Image();
+      retry.onload = () => {
+        if (request !== pictureRequest) return;
+        els.face.style.backgroundImage = `url("${kept}")`;
+        setStage('ready');
+      };
+      retry.onerror = () => {
+        if (request !== pictureRequest) return;
+        els.face.style.backgroundImage = '';
+        setStage('empty');
+        els.empty.textContent = 'Your profile picture could not be loaded';
+      };
+      retry.src = kept;
+      return;
+    }
     els.face.style.backgroundImage = '';
     setStage('empty');
-    els.empty.textContent = 'Your picture could not be loaded';
+    els.empty.textContent = 'Your profile picture could not be loaded';
   };
   img.src = src;
 }

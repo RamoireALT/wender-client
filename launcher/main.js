@@ -608,6 +608,21 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // The profile picture, as a data URL: kept on disk, and fetched now if it
+  // never was. This is what the window falls back to when the CDN will not load.
+  ipcMain.handle('account:picture', async () => {
+    const saved = loadSavedAccount();
+    if (!saved.discord || !saved.discord.id) return { ok: false, picture: null };
+    const kept = cachedAvatar(saved.discord.id);
+    if (kept) return { ok: true, picture: kept };
+    const fetched = await cacheAvatar(saved.discord);
+    if (fetched) {
+      account = { ...account, avatar: fetched };
+      return { ok: true, picture: fetched };
+    }
+    return { ok: false, picture: saved.discord.avatar || null };
+  });
+
   // The server where updates are posted.
   ipcMain.handle('discord:join', () => {
     shell.openExternal(discord.SERVER_INVITE);

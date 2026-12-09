@@ -4,6 +4,16 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.24
+
+- **Fixed: "Your profile picture could not be loaded" when the picture was
+  there.** The launcher's own page blocked every outside image, Discord's CDN
+  included, so a fresh sign-in could never show the picture. It is allowed now.
+- If the CDN still cannot be reached, the launcher falls back to the copy it
+  keeps on your PC, and fetches one first if it never had one — so the sentence
+  only appears when there really is no picture anywhere.
+- The sentence now says "profile picture".
+
 ## 0.1.23
 
 - **The account picture is your Discord profile picture.** The skin face is gone

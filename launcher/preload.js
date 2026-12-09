@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('wender', {
   submitDiscordCode: (code) => ipcRenderer.invoke('account:discord-code', code),
   openDiscordSignIn: (url) => ipcRenderer.invoke('shell:open-discord-signin', url),
   joinDiscord: () => ipcRenderer.invoke('discord:join'),
+  // the picture kept on disk, for when Discord's own URL will not load
+  picture: () => ipcRenderer.invoke('account:picture'),
   cancelSignIn: () => ipcRenderer.invoke('account:cancel'),
   signOut: () => ipcRenderer.invoke('account:signout'),
   // something the main process decided to tell the window (account, sign-in, state)
