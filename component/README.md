@@ -47,6 +47,44 @@ The panel is deliberately **not** drawn inside Minecraft's rendering: that needs
 a graphics hook, and a separate window cannot break the game's frame or crash
 it. It is also why the panel looks the same whatever the game is drawing.
 
+## When the game stops on a white screen
+
+The client draws inside Minecraft's own DX12 frame, so a fault in its draw
+takes the game's frame down with it: the window stays white, no menu appears,
+and the game may never reach its title screen. The client's `log.txt` says how
+far it got:
+
+| Last line in `log.txt` | What it means |
+| --- | --- |
+| `DX12 ImGui initialised, hwnd=...` and nothing more | the hook was built and the overlay was set up, but the frame it drew never finished. Most often the GPU or the game's renderer (an older DX12 path, a modded/emulated Minecraft, a second overlay such as Steam or Xbox Game Bar) rejects what the client draws. |
+| `DX12 init failed. Overlay disabled.` | the client gave up cleanly; the game should still play, without the menu. |
+| `failed to build dummy swapchain` / `could not create dummy D3D12 device` | the client could not set itself up at all; the game is unaffected. |
+| `pack: copy failed: File exists` | only the resource pack: the pack was already registered. Harmless, the menu still works. |
+
+**What to try, in this order**, all of them without changing the game:
+
+1. **Press `L`.** The menu is drawn by the client, and the white frame can be
+   the menu's own window over an unfinished frame: if `log.txt` gains
+   `menu toggled: 1`, the hook is alive and only the drawing is stuck.
+2. **Turn the other overlays off** — Xbox Game Bar (Settings → Gaming → Game
+   Bar), Discord's overlay, Steam's, NVIDIA/AMD's, and any recording software.
+   Two overlays in one DX12 frame is the most common cause.
+3. **Windows Graphics settings**: set Minecraft (`Microsoft.MinecraftUWP`) to
+   **High performance** so it uses the dedicated GPU, and turn off
+   **Optimisations for windowed games** for it. Restart the game.
+4. **Update the GPU driver**, then restart the PC (a driver update is not live
+   until then).
+5. **Try windowed, not fullscreen** (F11), and the other renderer if the game
+   offers one (Settings → Video → Graphics).
+6. **Turn the client off**: untick **Use Wender Client in game** in the
+   launcher. The game then starts clean, which tells you whether the client is
+   the cause at all — and it is the way to play while this is looked into.
+
+If `log.txt` shows the hook lines and the screen still stays white with every
+other overlay off, the fault is in the client's drawing path, not in the
+launcher: the DLL is the same file every player gets, and the launcher only
+loads it.
+
 ## How it gets in
 
 `launcher/resources/inject.ps1`, run hidden by the launcher:
