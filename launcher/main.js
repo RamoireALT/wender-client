@@ -20,7 +20,7 @@ const UPDATE_RECHECK_EVERY = 3 * 60 * 60 * 1000; // and every few hours while op
 let mainWindow = null;
 let configStore = null;
 let minecraft = { installed: false, familyName: null };
-let account = { signedIn: false, name: null, skin: null };
+let account = { signedIn: false, name: null, avatar: null };
 
 // What the window shows about updates.
 let updateState = {
@@ -274,7 +274,7 @@ async function resumeAccount() {
 async function refreshAccount() {
   const saved = loadSavedAccount();
   if (!saved.discord || !saved.discord.id) {
-    account = { signedIn: false, name: null, source: null, skin: null, avatar: null };
+    account = { signedIn: false, name: null, source: null, avatar: null };
     return account;
   }
   return completeDiscordSignIn(saved.discord);
@@ -397,18 +397,54 @@ async function finishDiscordSignIn(code) {
 
 /**
  * The account, as the window shows it, for a Discord sign-in: the Discord name
- * and avatar. The Minecraft skin still comes from the Xbox account when there
- * is one, because that is the only place a real Bedrock skin lives.
+ * and profile picture: that picture is the account's picture everywhere.
  */
+/**
+ * The profile picture, kept on disk: a Discord avatar is a URL, and the panel
+ * must not go blank when the connection is down. Returns a data URL.
+ */
+function cachedAvatar(id) {
+  try {
+    const file = path.join(avatarDir(), `${String(id).replace(/[^0-9]/g, '')}.png`);
+    return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+function avatarDir() {
+  return path.join(app.getPath('userData'), 'avatar-cache');
+}
+
+/** Fetch the picture once and keep it; a failure only costs the online image. */
+async function cacheAvatar(profile) {
+  if (!profile || !profile.id || !profile.avatar) return null;
+  const file = path.join(avatarDir(), `${String(profile.id).replace(/[^0-9]/g, '')}.png`);
+  const kept = cachedAvatar(profile.id);
+  if (kept) return kept;
+  try {
+    const response = await fetch(profile.avatar);
+    if (!response.ok) return null;
+    const body = Buffer.from(await response.arrayBuffer());
+    if (body.length < 64 || body.length > 1024 * 1024) return null;
+    fs.mkdirSync(avatarDir(), { recursive: true });
+    fs.writeFileSync(file, body);
+    return `data:image/png;base64,${body.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
 async function completeDiscordSignIn(profile) {
+  // The picture: the kept copy first, then Discord's own URL.
+  const kept = cachedAvatar(profile.id);
+  if (!kept) cacheAvatar(profile).catch(() => {});
   account = {
     signedIn: true,
     name: profile.displayName,
     source: 'discord',
-    avatar: profile.avatar,
-    // No Minecraft skin: there is no Xbox account behind this one. The window
-    // shows the Discord avatar instead.
-    skin: null,
+    // The profile picture is the account's picture.
+    avatar: kept || profile.avatar,
     invite: discord.SERVER_INVITE,
   };
   return account;
@@ -587,13 +623,17 @@ function registerIpc() {
   // Sign out: the remembered Discord account goes, and nothing else.
   ipcMain.handle('account:signout', () => {
     cancelSignIn();
+    const leaving = savedAccount.discord;
     savedAccount = { discord: null };
     try {
       fs.rmSync(accountFile(), { force: true });
+      if (leaving && leaving.id) {
+        fs.rmSync(path.join(avatarDir(), `${String(leaving.id).replace(/[^0-9]/g, '')}.png`), { force: true });
+      }
     } catch {
       // Nothing else to clean up.
     }
-    account = { signedIn: false, name: null, source: null, skin: null, avatar: null };
+    account = { signedIn: false, name: null, source: null, avatar: null };
     return currentState();
   });
 

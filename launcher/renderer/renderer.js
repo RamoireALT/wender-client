@@ -41,7 +41,7 @@ const els = {
 const IDLE_LABEL = 'Launch Minecraft';
 
 let state = { account: null, accounts: { selected: null, history: [] } };
-let skinRequest = 0;
+let pictureRequest = 0;
 
 /* ------------------------------------------------------------------ status */
 
@@ -133,31 +133,29 @@ function setStage(name) {
 }
 
 /**
- * Show the player's face. The skin is a 64x64 texture whose face is the 8x8
- * square at (8, 8); CSS crops exactly that region and scales it up sharp.
+ * Show the account's picture: the Discord profile picture, whole and round.
+ * (The skin face this used to crop went with the Xbox account.)
  */
-function loadSkin(png, kind = 'skin') {
-  const request = ++skinRequest;
-  if (!png) {
+function loadPicture(src) {
+  const request = ++pictureRequest;
+  if (!src) {
+    els.face.style.backgroundImage = '';
     setStage('empty');
     return;
   }
   const img = new Image();
   img.onload = () => {
-    if (request !== skinRequest) return;
-    els.face.style.backgroundImage = `url("${png}")`;
-    // A Minecraft skin is cropped to the face by CSS; a Discord avatar is a
-    // picture of its own, so it is shown as it is, round.
-    els.face.classList.toggle('avatar', kind === 'avatar');
+    if (request !== pictureRequest) return;
+    els.face.style.backgroundImage = `url("${src}")`;
     setStage('ready');
   };
   img.onerror = () => {
-    if (request !== skinRequest) return;
+    if (request !== pictureRequest) return;
     els.face.style.backgroundImage = '';
     setStage('empty');
-    els.empty.textContent = 'That skin could not be read';
+    els.empty.textContent = 'Your picture could not be loaded';
   };
-  img.src = png;
+  img.src = src;
 }
 
 function renderAccount() {
@@ -204,15 +202,14 @@ function renderAccount() {
   els.error.hidden = !signIn.error;
   els.error.textContent = signIn.error || '';
 
-  // The account's picture is the Discord avatar: this launcher has no Minecraft
-  // skin, because it has no Xbox account.
+  // The account's picture is the Discord profile picture: this launcher has no
+  // Minecraft skin, because it has no Xbox account.
   if (account.avatar) {
-    loadSkin(account.avatar, 'avatar');
+    loadPicture(account.avatar);
   } else {
     els.face.style.backgroundImage = '';
-    els.face.classList.remove('avatar');
     setStage('empty');
-    els.empty.textContent = account.signedIn && account.name ? 'No picture yet' : 'Sign in with Discord';
+    els.empty.textContent = account.signedIn && account.name ? 'No picture yet' : 'Sign in with Discord to see your picture';
   }
 }
 

@@ -4,6 +4,16 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 0.1.23
+
+- **The account picture is your Discord profile picture.** The skin face is gone
+  (it came from the Xbox account, which is gone too): the launcher now shows
+  your own Discord avatar, round and sharp, at 256px.
+- It is kept on your PC, so the picture still shows when you are offline, and
+  signing out deletes it.
+- If you have no Discord picture set, Discord's own default avatar is used, so
+  the panel is never blank.
+
 ## 0.1.22
 
 - **The Microsoft account is gone from the launcher entirely.** No Xbox sign-in,

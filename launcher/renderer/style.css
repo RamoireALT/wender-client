@@ -613,7 +613,7 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
 .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .icon-btn.spinning svg { animation: spin 0.6s var(--ease); }
 
-/* the stage the skin stands on */
+/* the stage the account picture stands on */
 .skin-stage {
   position: relative;
   flex: 0 1 auto;
@@ -642,39 +642,24 @@ button.link.inline:hover { color: var(--accent-strong); background: none; }
   pointer-events: none;
 }
 
-/* The face, flat: the 8x8 head-front of the skin, blown up and pixel-sharp.
-   At 800% the whole 64x64 texture is 8 boxes wide, so the box holds exactly
-   8x8 texels. The face starts at texel 8,8 = one box in. A percentage
-   background-position is a share of (image - box) = 7 boxes, so one box is
-   1/7 = 14.2857% - a fixed px offset would only line up at one box size. */
+/* The account's picture: the Discord profile picture, whole and round. The
+   skin-face crop this replaced went with the Xbox account. */
 .skin-face {
   width: min(58%, 190px);
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: 50%;
   background-color: rgba(24, 17, 38, 0.9);
   background-repeat: no-repeat;
-  background-size: 800% 800%;
-  background-position: -14.2857% -14.2857%;
-  image-rendering: pixelated;
+  background-size: cover;
+  background-position: center;
   box-shadow:
     0 18px 40px rgba(5, 3, 10, 0.55),
+    0 0 0 3px rgba(88, 101, 242, 0.55),
     0 0 0 1px rgba(160, 107, 255, 0.28),
     inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   /* No reveal animation here: `rise` starts at opacity 0, and a box that
      begins life hidden is a box that stays invisible when the animation
-     does not run. The face must be visible on its own, always. */
-}
-/* A Discord avatar is a picture, not a texture: shown whole, round, and
-   smoothed, instead of cropped to a skin's face and blown up pixel-sharp. */
-.skin-face.avatar {
-  border-radius: 50%;
-  background-size: cover;
-  background-position: center;
-  image-rendering: auto;
-  box-shadow:
-    0 18px 40px rgba(5, 3, 10, 0.55),
-    0 0 0 3px rgba(88, 101, 242, 0.55),
-    0 0 0 1px rgba(160, 107, 255, 0.28);
+     does not run. The picture must be visible on its own, always. */
 }
 .skin-stage[data-state="ready"] .skin-face {
   animation: faceFloat 7s ease-in-out infinite;

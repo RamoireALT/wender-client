@@ -92,13 +92,13 @@
     display: grid; place-items: center;
   }
   .face div {
-    width: 74%; aspect-ratio: 1; border-radius: 8px; image-rendering: pixelated;
-    background-image: var(--skin, none); background-size: 800% 800%; background-position: -14.2857% -14.2857%;
+    width: 74%; aspect-ratio: 1; border-radius: 50%;
+    background-image: var(--avatar, none); background-size: cover; background-position: center;
     background-color: #2a2140;
-    box-shadow: 0 10px 24px rgba(5, 3, 10, 0.5), 0 0 0 1px rgba(160, 107, 255, 0.3);
+    box-shadow: 0 10px 24px rgba(5, 3, 10, 0.5), 0 0 0 3px rgba(88, 101, 242, 0.55), 0 0 0 1px rgba(160, 107, 255, 0.3);
   }
   .who { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
-  .badge { display: inline-block; margin-top: 6px; font-size: 10.5px; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; color: var(--ok); background: rgba(79, 214, 164, 0.12); }
+  .badge { display: inline-block; margin-top: 6px; font-size: 10.5px; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; color: #aab4ff; background: rgba(88, 101, 242, 0.18); }
 
   section { padding: 64px 0; }
   h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; }
@@ -178,8 +178,8 @@
           </div>
           <div>
             <div class="face"><div></div></div>
-            <div class="who">Your skin</div>
-            <div class="who"><span class="badge">XBOX</span></div>
+            <div class="who">Your Discord picture</div>
+            <div class="who"><span class="badge">DISCORD</span></div>
           </div>
         </div>
       </div>
@@ -196,8 +196,8 @@
         </div>
         <div class="card feature">
           <div class="icon">◈</div>
-          <h3>Your skin, front and centre</h3>
-          <p>The head of your own Minecraft skin, pulled from your account and shown sharp — no uploads, no guessing.</p>
+          <h3>Your Discord picture, front and centre</h3>
+          <p>Your own Discord profile picture, right there in the launcher — no uploads, no guessing. It is kept on your PC, so it still shows when you are offline.</p>
         </div>
         <div class="card feature">
           <div class="icon">▶</div>
@@ -217,7 +217,7 @@
         <div class="card feature">
           <div class="icon">◇</div>
           <h3>Purple, and quiet</h3>
-          <p>A dark, clean window that shows what matters: your account, your skin, your game.</p>
+          <p>A dark, clean window that shows what matters: your account, your picture, your game.</p>
         </div>
       </div>
     </section>

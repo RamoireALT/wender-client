@@ -177,9 +177,11 @@ async function fetchProfile(token) {
       displayName: String(displayName),
       // A new Discord username has no tag; the old kind shows its #0000.
       tag: user.discriminator && user.discriminator !== '0' ? `#${user.discriminator}` : '',
+      // The profile picture, at 256px: sharp at the size the launcher shows it.
       avatar: user.avatar
-        ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128`
-        : null,
+        ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256`
+        // No picture set: Discord's own default, so the panel is never blank.
+        : `https://cdn.discordapp.com/embed/avatars/${Number(user.id) % 5}.png`,
     };
   } catch {
     return null;
