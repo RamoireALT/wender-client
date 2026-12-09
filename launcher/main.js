@@ -3,7 +3,7 @@
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { createConfigStore, sanitize } = require('./lib/config');
 const { bedrockSkin, fetchSkin } = require('./lib/skin');
@@ -69,6 +69,8 @@ function setGame(patch) {
   gameStarting = next.starting;
   gameAttached = next.attached;
   broadcast({ state: currentState() });
+  // (the tray menu is rebuilt whenever a window asks for the state, which is
+  // what a state change always brings)
 }
 
 /**
@@ -210,12 +212,96 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
 
+  mainWindow.on('close', (event) => {
+    // Closing the window puts the launcher in the tray: it is still watching
+    // for updates and the game. Quit from the tray menu, or a launch that asked
+    // for the window to close, actually ends it.
+    if (!quitting && tray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+
   mainWindow.on('closed', () => {
     cancelSignIn();
     mainWindow = null;
   });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+}
+
+/* -------------------------------------------------------------------- tray */
+
+let tray = null;
+let quitting = false;
+
+/** Show the launcher window again, from the tray or a second start. */
+function showWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/**
+ * The system tray: the launcher's icon, a way back to the window, and the
+ * state of things at a glance (signed in as whom, is the game up, is an update
+ * waiting). Closing the window hides it here instead of ending the launcher -
+ * except when a launch asked for the window to close, or the user quits.
+ */
+function setupTray() {
+  const icon = appIcon();
+  if (!icon) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }));
+  } catch {
+    tray = null;
+    return;
+  }
+  tray.setToolTip('Wender Client');
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+  updateTrayMenu();
+}
+
+/** Keep the tray's menu saying what the window says. */
+function updateTrayMenu() {
+  if (!tray) return;
+  const update = updateState;
+  const game = gameRunning ? 'Minecraft is running' : 'Minecraft is closed';
+  const who = account && account.signedIn ? `Signed in as ${account.name}` : 'Not signed in';
+  const items = [
+    { label: 'Open Wender Client', click: showWindow },
+    { type: 'separator' },
+    { label: who, enabled: false },
+    { label: game, enabled: false },
+  ];
+  if (update.status === 'ready') {
+    items.push({ type: 'separator' });
+    items.push({
+      label: `Update ${update.latest || ''} ready — install it`,
+      click: () => {
+        quitting = true;
+        autoUpdater.quitAndInstall();
+      },
+    });
+  } else if (update.status === 'downloading' || update.status === 'available') {
+    items.push({ type: 'separator' });
+    items.push({ label: update.message || 'Update downloading…', enabled: false });
+  }
+  items.push({ type: 'separator' });
+  items.push({ label: `Wender Client v${app.getVersion()}`, enabled: false });
+  items.push({
+    label: 'Quit Wender Client',
+    click: () => {
+      quitting = true;
+      app.quit();
+    },
+  });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 
 function currentState() {
@@ -516,6 +602,7 @@ function setUpdateState(patch) {
   updateState = { ...updateState, ...patch };
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update:state', updateState);
+    updateTrayMenu();
   }
 }
 
@@ -615,7 +702,11 @@ function setupUpdater() {
 /* -------------------------------------------------------------------- ipc */
 
 function registerIpc() {
-  ipcMain.handle('state:get', () => currentState());
+  ipcMain.handle('state:get', () => {
+    // the window just asked what is true: the tray's menu should say the same
+    updateTrayMenu();
+    return currentState();
+  });
 
   ipcMain.handle('game:recheck', async () => {
     await Promise.all([refreshMinecraft(), refreshAccount()]);
@@ -852,7 +943,9 @@ function registerIpc() {
         }
 
         if (settings.closeOnLaunch) {
-          setTimeout(() => app.quit(), 1500);
+          // hide, not quit: the tray keeps the launcher, and the window comes
+          // back from it after the game
+          setTimeout(() => { if (mainWindow) mainWindow.hide(); }, 1500);
         }
         return {
           ok: true,
@@ -874,7 +967,7 @@ function registerIpc() {
     }
 
     if (settings.closeOnLaunch) {
-      setTimeout(() => app.quit(), 1500);
+      setTimeout(() => { if (mainWindow) mainWindow.hide(); }, 1500);
     }
 
     const who = account && account.name ? ` as ${account.name}` : '';
@@ -886,12 +979,7 @@ function registerIpc() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+  app.on('second-instance', () => showWindow());
 
   app.whenReady().then(async () => {
     configStore = createConfigStore(app.getPath('userData'));
@@ -907,11 +995,20 @@ if (!app.requestSingleInstanceLock()) {
     gameRunning = await bedrock.isGameRunning().catch(() => false);
     startGameWatch();
     createWindow();
+    setupTray();
   });
 
-  app.on('window-all-closed', () => app.quit());
+  // With a tray, closing the last window does not end the launcher: it keeps
+  // watching for updates and the game until Quit is chosen.
+  app.on('window-all-closed', () => {
+    if (!tray) app.quit();
+  });
 
   app.on('will-quit', () => {
     if (gameWatch) gameWatch.stop();
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
   });
 }

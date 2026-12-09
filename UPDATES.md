@@ -4,6 +4,21 @@ The launcher updates itself from this repository's **GitHub Releases** (via `ele
 You install it once; after that it checks GitHub on every start and every three hours while it is
 open, downloads a newer version in the background, and installs it when the launcher closes.
 
+## 1.0.1
+
+- **The icon is in the launcher itself.** The isometric block beside the
+  "Wender Client" name is gone: the header shows the launcher's own icon, the
+  same one on your desktop shortcut.
+- **A system tray icon.** The launcher now sits in the tray (next to the
+  clock) with a menu that shows who is signed in, whether Minecraft is running
+  and whether an update is ready - plus Open and Quit. Clicking the tray icon
+  brings the window back.
+- Closing the window now **hides it to the tray** instead of ending the
+  launcher, so it keeps checking for updates and watching for the game. "Quit
+  Wender Client" in the tray menu, or the tray's update entry, is how it ends.
+  "Close the launcher after launching" now hides it too, so it is one click
+  away while you play.
+
 ## 1.0.0 (BETA)
 
 - **The launcher's icon is your upload.** The 2000x2000 artwork from the
